@@ -844,7 +844,16 @@ const testDrawStatements = () => {
   }
   const json = x => JSON.stringify(x, (k, v) => typeof v === "bigint" ? String(v) : v)
   const svgOf = body => hurmet.calculate(`draw()\n${body}\nend`, {}).resultdisplay
-  const isError = body => typeof hurmet.calculate(`draw()\n${body}\nend`, {}) === "string"
+  // These errors are intentional, so mute the console output that Hurmet writes for them.
+  const isError = body => {
+    const log = console.log
+    console.log = () => {}
+    try {
+      return typeof hurmet.calculate(`draw()\n${body}\nend`, {}) === "string"
+    } finally {
+      console.log = log
+    }
+  }
   const lastChild = svg => svg.children[svg.children.length - 1]
 
   // scene scale, "unit", dx, dy maps (x, y) to (S·(x + dx), height − S·(y + dy)).
