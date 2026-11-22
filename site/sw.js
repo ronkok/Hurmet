@@ -1,6 +1,6 @@
 // A service worker to enable offline use of Hurmet.app
 
-const cacheName = "hurmet-2026-11-16-2"
+const cacheName = "hurmet-2026-11-22"
 
 const addResourcesToCache = async(resources) => {
   const cache = await caches.open(cacheName)
