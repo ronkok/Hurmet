@@ -1,10 +1,11 @@
-import { adjustForSnapAndLock, pointToSegmentDistance } from './snap.js'
+import { adjustForSnapAndLock, pointToSegmentDistance, isAngleOnArc } from './snap.js'
 import { dwgMgr } from './dwg.js'
 import { updateLatestPointInElement } from './clickClickTool.js'
 import { text } from './text.js'
 import { utils } from './utils.js'
 import { resizeHandle } from './resizeHandle.js'
 import { groups } from './groups.js'
+import { ellipsePoint, isParamOnArc } from './arcStep.js'
 
 // Module for the select tool
 
@@ -40,6 +41,64 @@ function segmentIntersectsRect(p1, p2, xMin, yMin, xMax, yMax) {
     if (segmentsIntersect(p1, p2, r1, r2)) return true;
   }
   return false;
+}
+
+// Helper: does a curved path segment -- a circular 'arc' or an
+// 'ellipticalArc' (see snap.js) -- touch the rectangle? Test it as a chain of
+// short chords. With 64 chords per full turn, a chord strays from the curve
+// by at most about 0.1% of the radius, which is plenty for window selection.
+function curveSegmentIntersectsRect(seg, xMin, yMin, xMax, yMax) {
+  const TAU = 2 * Math.PI
+  const norm = a => ((a % TAU) + TAU) % TAU
+  let pointAt, sweep
+  if (seg.type === 'ellipticalArc') {
+    sweep = seg.sweep
+    pointAt = t => ellipsePoint(seg, seg.t0 + t)
+  } else {
+    // A circular arc runs CCW from startAngle to endAngle when r >= 0,
+    // CW otherwise (see isAngleOnArc in snap.js).
+    const R = Math.abs(seg.r)
+    sweep = seg.r >= 0
+      ? norm(seg.endAngle - seg.startAngle)
+      : -norm(seg.startAngle - seg.endAngle)
+    pointAt = t => ({
+      x: seg.cx + R * Math.cos(seg.startAngle + t),
+      y: seg.cy + R * Math.sin(seg.startAngle + t)
+    })
+  }
+  const n = Math.max(1, Math.ceil(64 * Math.abs(sweep) / TAU))
+  let prev = pointAt(0)
+  for (let i = 1; i <= n; i++) {
+    const pt = pointAt(sweep * i / n)
+    if (segmentIntersectsRect(prev, pt, xMin, yMin, xMax, yMax)) { return true }
+    prev = pt
+  }
+  return false
+}
+
+// Helper: the points that bound a curved path segment -- its two ends plus
+// any of its leftmost, rightmost, topmost, or bottommost points that lie
+// between them. The segment is inside a box exactly when all of these are.
+function curveSegmentExtremes(seg) {
+  const TAU = 2 * Math.PI
+  const norm = a => ((a % TAU) + TAU) % TAU
+  if (seg.type === 'ellipticalArc') {
+    const θ = seg.angle * Math.PI / 180
+    const tx = Math.atan2(-seg.ry * Math.sin(θ), seg.rx * Math.cos(θ)) // dx/dt = 0
+    const ty = Math.atan2(seg.ry * Math.cos(θ), seg.rx * Math.sin(θ))  // dy/dt = 0
+    const ts = [seg.t0, seg.t0 + seg.sweep]
+    for (const t of [tx, tx + Math.PI, ty, ty + Math.PI]) {
+      if (isParamOnArc(seg, norm(t), 1e-9)) { ts.push(t) }
+    }
+    return ts.map(t => ellipsePoint(seg, t))
+  }
+  const R = Math.abs(seg.r)
+  const pointAt = a => ({ x: seg.cx + R * Math.cos(a), y: seg.cy + R * Math.sin(a) })
+  const angles = [seg.startAngle, seg.endAngle]
+  for (const a of [0, Math.PI / 2, Math.PI, 3 * Math.PI / 2]) {
+    if (isAngleOnArc(norm(seg.startAngle), norm(seg.endAngle), seg.r, a)) { angles.push(a) }
+  }
+  return angles.map(pointAt)
 }
 
 // Helper: do two line segments (p1,p2) and (q1,q2) intersect?
@@ -343,7 +402,11 @@ export const selectTool = Object.freeze({
               // instead.
               ? el.segments.every(seg => seg.x1 >= xMin && seg.x1 <= xMax && seg.y1 >= yMin && seg.y1 <= yMax &&
                                           seg.x2 >= xMin && seg.x2 <= xMax && seg.y2 >= yMin && seg.y2 <= yMax)
-              : el.endPoints.every(pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax)
+              : el.endPoints.every(pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax) &&
+                // An arc step may bulge out of the box between its ends.
+                el.segments.every(seg => (seg.type !== 'arc' && seg.type !== 'ellipticalArc') ||
+                  curveSegmentExtremes(seg).every(pt => pt.x >= xMin && pt.x <= xMax &&
+                                                         pt.y >= yMin && pt.y <= yMax))
             break
           case 'circle':
             elementIsInside = (el.attrs.cx - el.attrs.r >= xMin) &&
@@ -409,6 +472,10 @@ export const selectTool = Object.freeze({
                 const p2 = {x: seg.x2, y: seg.y2};
                 return segmentIntersectsRect(p1, p2, xMin, yMin, xMax, yMax);
               }
+              if (seg.type === 'arc' || seg.type === 'ellipticalArc') {
+                return curveSegmentIntersectsRect(seg, xMin, yMin, xMax, yMax)
+              }
+              return false
             });
             break
           case 'circle': {
@@ -426,15 +493,23 @@ export const selectTool = Object.freeze({
             break
           }
           case 'ellipse': {
-            // Approximate ellipse intersection by checking bounding box intersection
-            const cx = el.attrs.cx;
-            const cy = el.attrs.cy;
-            const { halfW, halfH } = ellipseBoundingHalfExtents(el)
-            const ellipseXMin = cx - halfW;
-            const ellipseXMax = cx + halfW;
-            const ellipseYMin = cy - halfH;
-            const ellipseYMax = cy + halfH;
-            intersects = !(ellipseXMax < xMin || ellipseXMin > xMax || ellipseYMax < yMin || ellipseYMin > yMax);
+            // Like a circle, the box selects an ellipse when it touches the
+            // ellipse's area. Either the outline touches the box (which also
+            // covers an ellipse wholly inside the box), or the box lies wholly
+            // inside the ellipse, in which case so does the box's center.
+            const { cx, cy, rx, ry } = el.attrs
+            const angle = el.angle || 0
+            const outline = { type: 'ellipticalArc', cx, cy, rx, ry, angle, t0: 0, sweep: 2 * Math.PI }
+            if (curveSegmentIntersectsRect(outline, xMin, yMin, xMax, yMax)) {
+              intersects = true
+            } else {
+              const θ = angle * Math.PI / 180
+              const dx = (xMin + xMax) / 2 - cx
+              const dy = (yMin + yMax) / 2 - cy
+              const u = (dx * Math.cos(θ) + dy * Math.sin(θ)) / rx
+              const v = (-dx * Math.sin(θ) + dy * Math.cos(θ)) / ry
+              intersects = u * u + v * v <= 1
+            }
             break
           }
           case 'text': {
