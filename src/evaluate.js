@@ -119,6 +119,55 @@ const isNotANumber = oprnd => {
   return !oprnd || oprnd.dtype === dt.ERROR || !(oprnd.dtype & dt.RATIONAL)
 }
 
+const concatenate = (o1, o2, tkn, vars, formats, unitAware) => {
+  // Concatenate two operands. tkn is "&", "hcat", or "vcat".
+  // Returns a frozen operand, or an error operand.
+  const opName = tkn === "vcat" ? "unshift" : "concat"
+  const [shape1, shape2, _] = binaryShapesOf(o1, o2)
+  let o3 = Object.create(null)
+  if (o1.dtype === dt.STRING) {
+    // A string on the left makes the result a string.
+    const str1 = stringFromOperand(o1, formats)
+    const str2 = stringFromOperand(o2, formats)
+    o3.value = str1 + str2
+    o3.unit = null
+    o3.dtype = dt.STRING
+  } else if ((o1.dtype & dt.DATAFRAME) && isVector(o2) && tkn !== "vcat") {
+    o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
+    if (o3.dtype === dt.ERROR) { return o3 }
+  } else if (isVector(o1) && (o2.dtype & dt.DATAFRAME) && tkn !== "vcat") {
+    o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
+    if (o3.dtype === dt.ERROR) { return o3 }
+  } else if (((o1.dtype & dt.DATAFRAME) && shape2 === "scalar") ||
+              (shape1 === "scalar" && (o2.dtype & dt.DATAFRAME))) {
+    o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
+    if (o3.dtype === dt.ERROR) { return o3 }
+  } else if ((o1.dtype & dt.MAP) || (o2.dtype & dt.MAP)) {
+    o3 = map.append(o1, o2, shape1, shape2)
+    if (o3.dtype === dt.ERROR) { return o3 }
+  } else {
+    if (tkn === "vcat" && ((shape1 === "scalar" && (o2.dtype & dt.ROWVECTOR)) ||
+        ((o1.dtype & dt.ROWVECTOR) && shape2 === "scalar"))) {
+      // A scalar can't be stacked above or below a row vector.
+      return errorOprnd("BAD_CONCAT")
+    }
+    if (unitAware) {
+      if (!unitsAreCompatible(o1.unit.expos, o2.unit.expos)) {
+        return errorOprnd("UNIT_ADD")
+      }
+    }
+    o3.value = Operators.binary[shape1][shape2][opName](o1.value, o2.value)
+    if (o3.value.dtype) { return o3.value } // Error
+    o3.dtype = Operators.dtype[shape1][shape2](o1.dtype, o2.dtype, tkn)
+    if (o1.dtype === dt.COLUMNVECTOR && shape2 === "scalar") {
+      // Appending an element to an empty column vector
+      o3.dtype = o1.dtype + o2.dtype
+    }
+    o3.unit = o1.unit
+  }
+  return Object.freeze(o3)
+}
+
 export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
   // This is the function that does calculations with the rpn string.
   const tokens = rpn.split("\u00A0")
@@ -457,50 +506,30 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           break
         }
 
-        case "&":
-        case "hcat":
-        case "vcat": {
+        case "&": {
           // Concatenation
           const o2 = stack.pop()
           const o1 = stack.pop()
-          const opName = tkn === "vcat" ? "unshift" : "concat"
-          const [shape1, shape2, _] = binaryShapesOf(o1, o2)
-          let o3 = Object.create(null)
-          if (o1.dtype === dt.STRING && o1.dtype === dt.STRING) {
-            const str1 = stringFromOperand(o1, formats)
-            const str2 = stringFromOperand(o2, formats)
-            o3.value = str1 + str2
-            o3.unit = null
-            o3.dtype = dt.STRING
-          } else if ((o1.dtype & dt.DATAFRAME) && isVector(o2) && tkn !== "vcat") {
-            o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
-            if (o3.dtype === dt.ERROR) { return o3 }
-          } else if (isVector(o1) && (o2.dtype & dt.DATAFRAME) && tkn !== "vcat") {
-            o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
-            if (o3.dtype === dt.ERROR) { return o3 }
-          } else if (((o1.dtype & dt.DATAFRAME) && shape2 === "scalar") ||
-                     (shape1 === "scalar" && (o2.dtype & dt.DATAFRAME))) {
-            o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
-            if (o3.dtype === dt.ERROR) { return o3 }
-          } else if ((o1.dtype & dt.MAP) || (o2.dtype & dt.MAP)) {
-            o3 = map.append(o1, o2, shape1, shape2)
-            if (o3.dtype === dt.ERROR) { return o3 }
-          } else {
-            if (unitAware) {
-              if (!unitsAreCompatible(o1.unit.expos, o2.unit.expos)) {
-                return errorOprnd("UNIT_ADD")
-              }
-            }
-            o3.value = Operators.binary[shape1][shape2][opName](o1.value, o2.value)
-            if (o3.value.dtype) { return o3.value } // Error
-            o3.dtype = Operators.dtype[shape1][shape2](o1.dtype, o2.dtype, tkn)
-            if (o1.dtype === dt.COLUMNVECTOR && shape2 === "scalar") {
-              // Appending an element to an empty column vector
-              o3.dtype = o1.dtype + o2.dtype
-            }
-            o3.unit = o1.unit
+          const o3 = concatenate(o1, o2, tkn, vars, formats, unitAware)
+          if (o3.dtype === dt.ERROR) { return o3 }
+          stack.push(o3)
+          break
+        }
+
+        case "hcat":
+        case "vcat": {
+          // Concatenate any number of arguments, folding from the left:
+          // hcat(a, b, c) = hcat(hcat(a, b), c)
+          const numArgs = Number(tokens[i + 1])
+          i += 1
+          if (numArgs === 0) { return errorOprnd("BAD_CONCAT") }
+          const args = stack.splice(stack.length - numArgs, numArgs)
+          let result = args[0]
+          for (let j = 1; j < numArgs; j++) {
+            result = concatenate(result, args[j], tkn, vars, formats, unitAware)
+            if (result.dtype === dt.ERROR) { return result }
           }
-          stack.push(Object.freeze(o3))
+          stack.push(result)
           break
         }
 

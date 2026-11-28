@@ -282,7 +282,8 @@ const binary = {
       and(x, v)      { return v.map(e => x && e) },
       or(x, v)       { return v.map(e => x || e) },
       xor(x, v)      { return v.map(e => x !== e) },
-      concat(x, v)   { return [x, ...v] }
+      concat(x, v)   { return [x, ...v] },
+      unshift(x, v)  { return [x, ...v] }
     },
     matrix: {
       // Binary operations with a scalar and a matrix.
@@ -433,7 +434,8 @@ const binary = {
       and(v, x)      { return v.map(e => e && x) },
       or(v, x)       { return v.map(e => e || x) },
       xor(v, x)      { return v.map(e => e !== x) },
-      concat(v, x)   { return [...v, x]}
+      concat(v, x)   { return [...v, x] },
+      unshift(v, x)  { return [...v, x] }
     }
   },
 

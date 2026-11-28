@@ -19,16 +19,16 @@ const builtInFunctions = new Set([
   "acsch", "angle", "asec", "asecd", "asech", "asin", "asind", "asinh", "atan", "atan2",
   "atand", "atanh", "binomial", "ceil", "conj", "cos", "cosd", "cosh",
   "cot", "cotd", "coth", "count", "csc", "cscd", "csch", "exp",
-  "factorial", "fetch", "findmax", "floor", "gamma", "gcd", "hcat",
+  "factorial", "fetch", "findmax", "floor", "gamma", "gcd",
   "imag", "isnan", "length", "lerp", "ln", "log", "log10", "log2", "lfact", "lgamma",
   "logn", "mod", "number", "ones", "real", "rem", "rms", "round", "roundSig", "roundn",
   "savedate", "sec", "secd", "sech", "sech", "sign", "sin", "sind", "sinh", "startSvg",
-  "string", "tan", "tand", "tanh", "tanh", "today", "trace", "transpose", "vcat", "zeros", "Γ"
+  "string", "tan", "tand", "tanh", "tanh", "today", "trace", "transpose", "zeros", "Γ"
 ])
 
 const builtInReducerFunctions = new Set(["accumulate", "beamDiagram", "dataframe",
-  "findfirst", "hypot", "matrix2table", "max", "mean", "median", "min", "product", "rand",
-  "range", "stddev", "sum", "variance"
+  "findfirst", "hcat", "hypot", "matrix2table", "max", "mean", "median", "min", "product",
+  "rand", "range", "stddev", "sum", "variance", "vcat"
 ])
 
 const trigFunctions = new Set(["cos", "cosd", "cot", "cotd", "csc", "cscd", "sec", "secd",

@@ -1602,10 +1602,12 @@ gcd(_m_, _n_)
 
 : Greatest common divisor of two integers.
 
-hcat(_v_, _x_)
+hcat(_a_, _b_, …)
 
-: Horizontal concatenation of: two strings, or two matrices, or an element onto
-  a vector, or a variable onto a map, or a vector onto a data frame.
+: Horizontal concatenation of: strings, or matrices, or elements onto a vector, or a
+  variable onto a map, or a vector onto a data frame. Takes any number of arguments,
+  concatenated from left to right. So ¢` hcat(𝐚, 𝐛, 𝐜) ` makes a matrix
+  of three column vectors.
 
 hypot(_x~1~_, _x~2~_, …, _x~n~_)
 
@@ -1731,9 +1733,10 @@ transpose(_M_)
 
 : Transpose a matrix.
 
-vcat(_v_, _x_)
+vcat(_a_, _b_, …)
 
-:  Vertical concatenation of: two matrices, or an element onto a vertical vector.
+:  Vertical concatenation of: matrices, or elements onto a vertical vector.
+   Takes any number of arguments, concatenated from top to bottom.
 
 zeros(_m_, _n_)
 
