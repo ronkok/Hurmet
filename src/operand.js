@@ -40,6 +40,18 @@ import { clone } from "./utils"
  *
  */
 
+const labeledMatrixCopy = (value, data) => {
+  // A labeled matrix is copied on read, like a matrix. Its labels are never modified,
+  // so they can be shared. If profiling ever shows this copy to be slow, consider
+  // passing by reference, with the data deep-frozen when it is stored.
+  return {
+    rowNames: value.rowNames,
+    columnNames: value.columnNames,
+    data: clone(data),
+    dtype: value.dtype
+  }
+}
+
 export const fromAssignment = (cellAttrs, unitAware) => {
   // Get the value that was assigned to a variable. Load it into an operand.
   if (cellAttrs.value === null) {
@@ -72,6 +84,9 @@ export const fromAssignment = (cellAttrs, unitAware) => {
       oprnd.value.data = unitAware
         ? oprnd.value.data.inBaseUnits
         : oprnd.value.data.plain
+    } else if (cellAttrs.dtype & dt.LABELEDMATRIX) {
+      oprnd.value = labeledMatrixCopy(cellAttrs.value,
+        unitAware ? cellAttrs.value.data.inBaseUnits : cellAttrs.value.data.plain)
     } else {
       oprnd.value = Object.freeze(unitAware
         ? clone(cellAttrs.value.inBaseUnits)
@@ -97,6 +112,9 @@ export const fromAssignment = (cellAttrs, unitAware) => {
 
     // Note the only operations on data frames are: (1) access, and (2) concatenate.
     // That's where the copy-on-write takes place.
+
+  } else if (cellAttrs.dtype === dt.LABELEDMATRIX) {
+    oprnd.value = labeledMatrixCopy(cellAttrs.value, cellAttrs.value.data)
 
   } else if (cellAttrs.dtype === dt.SPREADSHEET) {
     return cellAttrs

@@ -8,6 +8,7 @@ import { unitFromUnitName, unitsAreCompatible } from "./units"
 import { Matrix, isMatrix, isVector } from "./matrix"
 import { map } from "./map"
 import { DataFrame } from "./dataframe"
+import { LabeledMatrix } from "./labeledMatrix"
 import { propertyFromDotAccessor, cellOprnd } from "./property"
 import { textRange, findfirst } from "./text"
 import { compare } from "./compare"
@@ -77,7 +78,7 @@ const binaryShapesOf = (o1, o2) => {
   let shape1 = shapeOf(o1)
   let shape2 = shapeOf(o2)
   let needsMultBreakdown = false
-  if ((isMatrix(o1) || (o1.dtyp & dt.MAP)) && (isMatrix(o2) || (o2.dtype & dt.MAP))) {
+  if ((isMatrix(o1) || (o1.dtype & dt.MAP)) && (isMatrix(o2) || (o2.dtype & dt.MAP))) {
     // If both operands are matrices, we need to return more information.
     // That enables the various ways to multiply two matrices.
     needsMultBreakdown = true
@@ -513,6 +514,17 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           const o3 = concatenate(o1, o2, tkn, vars, formats, unitAware)
           if (o3.dtype === dt.ERROR) { return o3 }
           stack.push(o3)
+          break
+        }
+
+        case "labeledMatrix": {
+          // labeledMatrix(matrix, columnNames, optionalRowNames)
+          const numArgs = Number(tokens[i + 1])
+          i += 1
+          const args = stack.splice(stack.length - numArgs, numArgs)
+          const result = LabeledMatrix.fromArgs(args)
+          if (result.dtype === dt.ERROR) { return result }
+          stack.push(result)
           break
         }
 
@@ -2003,7 +2015,7 @@ const conditionResult = (stmt, oprnd, unitAware) => {
   // Check for a valid display indicator.
   if (stmt.resulttemplate && stmt.resulttemplate.indexOf("!") > -1 &&
     !(result.dtype === dt.DATAFRAME || (result.dtype & dt.MAP) || isMatrix(result)
-    || (result.dtype & dt.TUPLE))) {
+    || (result.dtype & dt.TUPLE) || result.dtype === dt.LABELEDMATRIX)) {
     return errorResult(stmt, errorOprnd("BAD_DISPLAY"))
   }
 
@@ -2023,6 +2035,8 @@ const conditionResult = (stmt, oprnd, unitAware) => {
     }
   } else if (result.dtype === dt.COMPLEX) {
     result.value = [Rnl.normalize(result.value[0]), Rnl.normalize(result.value[1])]
+  } else if (LabeledMatrix.isNumeric(result)) {
+    result.value = LabeledMatrix.normalize(result.value)
   }
   stmt.dtype = result.dtype
 
@@ -2033,11 +2047,18 @@ const conditionResult = (stmt, oprnd, unitAware) => {
   if ((result.dtype & dt.DATAFRAME) ||
       (typeof stmt.resultdisplay === "string" && stmt.resultdisplay.indexOf("!") > -1)) {
     stmt.unit = result.unit
-  } else if (unitAware && (result.dtype & dt.RATIONAL) && !isPercent) {
+  } else if (unitAware && ((result.dtype & dt.RATIONAL) || LabeledMatrix.isNumeric(result))
+             && !isPercent) {
     if (!unitInResultSpec & unitsAreCompatible(result.unit.expos, allZeros)) {
       stmt.unit = { factor: Rnl.one, gauge: Rnl.zero, expos: allZeros }
     }
-    if (result.dtype & dt.MAP) {
+    if (result.dtype === dt.LABELEDMATRIX) {
+      result.value = LabeledMatrix.withData(result.value, {
+        plain: LabeledMatrix.convertFromBaseUnits(result.value, stmt.unit.gauge,
+          stmt.unit.factor),
+        inBaseUnits: result.value.data
+      })
+    } else if (result.dtype & dt.MAP) {
       result.value.data = {
         plain: map.convertFromBaseUnits(result.value.data, stmt.unit.gauge, stmt.unit.factor),
         inBaseUnits: result.value.data
@@ -2058,7 +2079,13 @@ const conditionResult = (stmt, oprnd, unitAware) => {
     stmt.expos = result.unit.expos
   } else if (unitInResultSpec && !isPercent) {
     // A non-unit aware calculation, but with a unit attached to the result.
-    if (result.dtype & dt.MAP) {
+    if (result.dtype === dt.LABELEDMATRIX) {
+      result.value = LabeledMatrix.withData(result.value, {
+        plain: result.value.data,
+        inBaseUnits: LabeledMatrix.convertToBaseUnits(result.value, stmt.unit.gauge,
+          stmt.unit.factor)
+      })
+    } else if (result.dtype & dt.MAP) {
       const data = {
         plain: result.value.data,
         inBaseUnits: map.convertToBaseUnits(result.value.data,
@@ -2079,7 +2106,8 @@ const conditionResult = (stmt, oprnd, unitAware) => {
     }
     stmt.dtype += dt.QUANTITY
 
-  } else if ((result.dtype & dt.RATIONAL) || (result.dtype & dt.COMPLEX) ) {
+  } else if ((result.dtype & dt.RATIONAL) || (result.dtype & dt.COMPLEX) ||
+             LabeledMatrix.isNumeric(result)) {
     if (isPercent) {
       // Take no action. The result is a percentage.
     } else {

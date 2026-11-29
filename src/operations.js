@@ -226,6 +226,7 @@ const dtype = {
   map: {
     scalar(t0, t1, tkn) { return t0 },
     vector(t0, t1, tkn) { return t0 },
+    columnVector(t0, t1, tkn) { return t0 },
     matrix(t0, t1, tkn) { return 0 },
     map(t0, t1, tkn)    { return t0 }
   }

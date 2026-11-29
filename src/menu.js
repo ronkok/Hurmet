@@ -2117,7 +2117,7 @@ export function buildMenuItems(schema) {
     ["format", "round", "roundSig", "roundn"]])
   r.matrix = hint("Matrix…", "Matrix", "Matrix Functions", "",
     [["length", "accumulate", "findmax", "hcat", "vcat"],
-    ["lerp", "trace", "transpose", "ones", "zeros", "matrix2table"]])
+    ["lerp", "trace", "transpose", "ones", "zeros", "matrix2table", "labeledMatrix"]])
   r.reducers = hint("Reducer…", "Reducer", "Reducer Functions", "",
     [["accumulate", "dataframe", "findfirst", "matrix2table"],
     ["min", "max", "sum", "mean", "median"],

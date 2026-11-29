@@ -1083,6 +1083,33 @@ Matrix Operations
 
     If you want to write a semi-colon inside parentheses and not create a matrix, use `\;`.
 
+Labeled Matrix
+
+:   A _labeled matrix_ is a matrix annotated with column names and, optionally, row
+    names. The labels are there for the reader. They make a big matrix of results
+    legible. Create one with the `labeledMatrix(matrix, columnNames, rowNames)`
+    function:
+
+    ::: indented
+    ¢` 𝐏 = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"]) `
+    :::
+
+    The result renders as:
+
+    ::: indented
+    $𝐏 = \bordermatrix{ & \text{DC} & \text{LC} \cr \text{A1-0} & 1.2 & 3.3 \cr \text{A2-0} & 2.1 & 3.2 \cr}$
+    :::
+
+    A unit applies to the whole matrix, not to individual elements. All the elements
+    must be of the same data type.
+
+    In a saved Markdown file, Hurmet writes the result as a literal between `(:` and
+    `:)`. Each row begins with its row name and a colon. The first row holds the
+    column names, after an empty corner name:\
+    `(: "": "DC", "LC"; "A1-0": 1.2, 3.3; "A2-0": 2.1, 3.2 :)`\
+    Without row names, the colons are omitted:\
+    `(: "DC", "LC"; 1.2, 3.3; 2.1, 3.2 :)`
+
 Data Frame
 
 :   A _data frame_ is a two dimensional data structure that can be accessed with
@@ -1622,6 +1649,12 @@ isnan(_x_)
 : Returns `true` if the argument is not numeric, if it is an error, or if it
   depends on a variable that is missing or has no value. Otherwise, `false`.
   For example, if ¢`e = 1/0`, then ¢`isnan(e)` returns `true`.
+
+labeledMatrix(_matrix_, _columnNames_, _rowNames_)
+
+: Returns a [labeled matrix](#labeled-matrix): the matrix, annotated with column names
+  and the optional row names. Each set of names must be a vector of strings, one name
+  per column or row. A single name may be a string.
 
 length(a)
 
@@ -2968,6 +3001,7 @@ Copyright © 2020-2024 Ron Kok. Released under the [MIT License][]
 * [Complex Number](#complex-number)
 * [Unit](#unit)
 * [Matrix](#matrix)
+* [Labeled Matrix](#labeled-matrix)
 * [Data Frame](#data-frame)
 * [Map](#map)
 * [Date](#date)

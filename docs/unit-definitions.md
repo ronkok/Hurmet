@@ -61,7 +61,7 @@ I recommend Russ Rowlett’s [dictionary of units of measurement](http://www.ibi
 | EiB                   | 9223372036854770000            | 0       | 0        | 0  | 0  | 0  | 0  | 0  | 1 | 0  | 0 | exbibyte = 8×2^60 bits           |
 | Euro                  | 1                              | 0       | EUR      | 0  | 0  | 0  | 0  | 0  | 0 | 0  | 1 |                                  |
 | F                     | 1                              | 0       | siSymbol | -2 | -1 | 4  | 2  | 0  | 0 | 0  | 0 | farad                            |
-| Fahrenheit            | 5/9                            | 459     | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 |                                  |
+| Fahrenheit            | 5/9                            | 459.67  | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 |                                  |
 | G                     | 0.0001                         | 0       | siSymbol | -2 | -2 | -2 | -1 | 0  | 0 | 0  | 0 | gauss (flux density)             |
 | GB                    | 8589934592                     | 0       | 0        | 0  | 0  | 0  | 0  | 0  | 1 | 0  | 0 | gigabyte = 8×2^30 bits           |
 | GBP                   | 1                              | 0       | GBP      | 0  | 0  | 0  | 0  | 0  | 0 | 0  | 1 | British pound                    |
@@ -541,10 +541,9 @@ I recommend Russ Rowlett’s [dictionary of units of measurement](http://www.ibi
 | ¥                     | 1                              | 0       | JPY      | 0  | 0  | 0  | 0  | 0  | 0 | 0  | 1 |                                  |
 | °                     | 3.14159265358979/180           | 0       | 0        | 0  | 0  | 0  | 0  | 0  | 0 | 0  | 0 | degree (plane angle)             |
 | °C                    | 1                              | 273.15  | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | K + 273.15                       |
-| °F                    | 5/9                            | 459     | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | 5/9 K + 459                      |
+| °F                    | 5/9                            | 459.67  | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | 5/9 K + 459.67                   |
 | °K                    | 1                              | 0       | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 |                                  |
-| °R                    | 5/9                            | 0       | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | degree rankin (temp)             |
-| °R                    | 5/9                            | 0       | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | 5/9 K                            |
+| °R                    | 5/9                            | 0       | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | degree rankine (temp)            |
 | Å                     | 0.0000000001                   | 0       | 0        | 1  | 0  | 0  | 0  | 0  | 0 | 0  | 0 | angstrom                         |
 | ′                     | 0.3048                         | 0       | 0        | 1  | 0  | 0  | 0  | 0  | 0 | 0  | 0 | foot                             |
 | ″                     | 0.0254                         | 0       | 0        | 1  | 0  | 0  | 0  | 0  | 0 | 0  | 0 | inch                             |
@@ -555,7 +554,7 @@ I recommend Russ Rowlett’s [dictionary of units of measurement](http://www.ibi
 | ₪                     | 1                              | 0       | ILS      | 0  | 0  | 0  | 0  | 0  | 0 | 0  | 1 | New Skekel                       |
 | €                     | 1                              | 0       | EUR      | 0  | 0  | 0  | 0  | 0  | 0 | 0  | 1 | Euro                             |
 | ℃                     | 1                              | 273.15  | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 |                                  |
-| ℉                     | 5/9                            | 459     | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | Fahrenheit                       |
+| ℉                     | 5/9                            | 459.67  | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | Fahrenheit                       |
 | Ω                     | 1                              | 0       | siSymbol | 2  | 1  | -3 | -2 | 0  | 0 | 0  | 0 | ohm                              |
 | K                     | 1                              | 0       | 0        | 0  | 0  | 0  | 0  | 1  | 0 | 0  | 0 | Kelvin                           |
 | Å                     | 0.0000000001                   | 0       | 0        | 1  | 0  | 0  | 0  | 0  | 0 | 0  | 0 | angstrom                         |

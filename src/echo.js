@@ -99,7 +99,8 @@ export const plugValsIntoEcho = (str, vars, unitAware, formatSpec, formats) => {
     needsParens = needsParens && !isParened
 
     if (hvar.dtype === dt.DATAFRAME || (hvar.dtype & dt.MAP)
-        || hvar.resultdisplay.slice(0, 1) === "!") {
+        || (hvar.dtype & dt.LABELEDMATRIX) || hvar.resultdisplay.slice(0, 1) === "!") {
+      // Show the name. A labeled matrix may be big, and its echo would repeat its labels.
       display = "\\mathrm{" + parse(vars[varName].name) + "}"
     } else {
       display = hvar.resultdisplay

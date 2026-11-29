@@ -27,8 +27,8 @@ const builtInFunctions = new Set([
 ])
 
 const builtInReducerFunctions = new Set(["accumulate", "beamDiagram", "dataframe",
-  "findfirst", "hcat", "hypot", "matrix2table", "max", "mean", "median", "min", "product",
-  "rand", "range", "stddev", "sum", "variance", "vcat"
+  "findfirst", "hcat", "hypot", "labeledMatrix", "matrix2table", "max", "mean", "median",
+  "min", "product", "rand", "range", "stddev", "sum", "variance", "vcat"
 ])
 
 const trigFunctions = new Set(["cos", "cosd", "cot", "cotd", "csc", "cscd", "sec", "secd",

@@ -104,7 +104,10 @@ const errorMessages = Object.freeze({
     UNSAVED:    "Error. The current document has not been saved.",
     UNIT_IN_MAT:"Error. Matrix elements cannot contain a unit." +
                 " Write the unit outside the matrix.",
-    UNIT_IN_EL: "Error. Use a non-unit-aware calculation to construct matrix elements."
+    UNIT_IN_EL: "Error. Use a non-unit-aware calculation to construct matrix elements.",
+    LM_MATRIX:  "Error. The first argument to labeledMatrix must be a vector or matrix.",
+    LM_NAMES:   "Error. The @ of a labeledMatrix must be a vector of strings.",
+    LM_COUNT:   "Error. The number of @ does not match the size of the matrix."
   }
 })
 

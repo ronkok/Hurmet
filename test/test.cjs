@@ -472,6 +472,15 @@ end
 throw "Error. Function did not converge."
 end`, vars)
 
+hurmet.calculate("loads = ``#location\tdead\tlive\tsnow\nA1-0\t1.2\t3.3\t4.5\nA2-0\t2.1\t3.2\t3.3``", vars)
+
+hurmet.calculate(`function loadCaseBuilder(m)
+  DC = 1.4 m.dead
+  LC = 1.2 m.dead + 1.6 m.live + 0.5 m.snow
+  SC = 1.2 m.dead + 0.5 m.live + 1.6 m.snow
+  return labeledMatrix(hcat(DC, LC, SC), ["DC", "LC", "SC"], m.location)
+end`, vars)
+
   // Calculations.
   const calcTests = [
     // input string, expected RPN, expected result
@@ -576,8 +585,20 @@ end`, vars)
     [`vcat(vector^T, vector^T, vector^T) = @`, `¿vector ¿T ^ ¿vector ¿T ^ ¿vector ¿T ^ vcat 3`, "(2.1, -15.3, 11; 2.1, -15.3, 11; 2.1, -15.3, 11)"],
     [`hcat(vector) = @`, `¿vector hcat 1`, "[2.1; -15.3; 11]"],
     [`hcat("ab", "cd", "ef") = @`, `"ab" "cd" "ef" hcat 3`, "abcdef"],
+    [`labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"]) = @`, `®12/10 ®33/10 ®21/10 ®32/10 matrix 2 2 "DC" "LC" matrix 1 2 "A1-0" "A2-0" matrix 1 2 labeledMatrix 3`, `(: "": "DC", "LC"; "A1-0": 1.2, 3.3; "A2-0": 2.1, 3.2 :)`],
+    [`labeledMatrix([1, 2, 3], ["a", "b", "c"]) = @`, `®1/1 ®2/1 ®3/1 matrix 1 3 "a" "b" "c" matrix 1 3 labeledMatrix 2`, `(: "a", "b", "c"; 1, 2, 3 :)`],
+    [`labeledMatrix(loads.dead, "DC", loads.location) = @`, `¿loads "dead" . "DC" ¿loads "location" . labeledMatrix 3`, `(: "": "DC"; "A1-0": 1.2; "A2-0": 2.1 :)`],
+    [`loadCaseBuilder(loads) = @`, `¿loads function loadCaseBuilder 1`, `(: "": "DC", "LC", "SC"; "A1-0": 1.68, 8.97, 10.29; "A2-0": 2.94, 9.29, 9.4 :)`],
+    [`labeledMatrix((1, 2; 3, 4), ["a"]) = @`, `®1/1 ®2/1 ®3/1 ®4/1 matrix 2 2 "a" matrix 1 1 labeledMatrix 2`, `Error. The number of column names does not match the size of the matrix.`],
     [`rebar & radius = @`, `¿rebar ¿radius &`, "``	diameter	area	radius\nunit	in	in²	in\n#3	0.375	0.11	0.375\n#4	0.5	0.2	0.25\n#5	0.625	0.31	0.3125\n#6	0.75	0.44	0.375``"],
     ["2 frameRow = @", `®2/1 ¿frameRow ⌧`, "``#4	#5	area\n0.44	0.62	0.88``"],
+    ["frameRow + [1; 2; 3] = @", `¿frameRow ®1/1 ®2/1 ®3/1 matrix 3 1 +`, "``#4	#5	area\n1.22	1.31	1.44``"],
+    [`100 '°C' = @@ °F`, `®100/1 applyUnit °C`, `212 °F`],
+    [`(0, 100; 20, 37) '°C' = @@ °F`, `®0/1 ®100/1 ®20/1 ®37/1 matrix 2 2 applyUnit °C`, `(32, 212; 68, 98.6) °F`],
+    [`[32; 212] '°F' = @@ °C`, `®32/1 ®212/1 matrix 2 1 applyUnit °F`, `[0; 100] °C`],
+    [`labeledMatrix([32; 212] '°F', "temp") = @@ °C`, `®32/1 ®212/1 matrix 2 1 applyUnit °F "temp" labeledMatrix 2`, `(: "temp"; 0; 100 :) °C`],
+    [`[273.15; 373.15] 'K' = @@ °C`, `®27315/100 ®37315/100 matrix 2 1 applyUnit K`, `[0; 100] °C`],
+    [`labeledMatrix((273.15, 373.15) 'K', ["a", "b"]) = @@ °C`, `®27315/100 ®37315/100 matrix 1 2 applyUnit K "a" "b" matrix 1 2 labeledMatrix 2`, `(: "a", "b"; 0, 100 :) °C`],
     [`(2)(4) + 1 = @`, `®2/1 ®4/1 ⌧ ®1/1 +`, "9"],
     [`(2) (4) + 1 = @`, `®2/1 ®4/1 ⌧ ®1/1 +`, "9"],
     ["{ 5 if n == 10; 0 otherwise } = @", `¿n ®10/1 == true cases 2 ®5/1 ®0/1`, "5"],
@@ -1133,7 +1154,10 @@ const savedResultTests = [
   `b = 3 > 2 = 〔true〕`,
   `e = 1/0 = 〔Error. Divide by zero.〕`,
   `ie = isnan(e) = 〔true〕`,
-  `nn = isnan(n) = 〔false〕`
+  `nn = isnan(n) = 〔false〕`,
+  `lm = labeledMatrix((1.5, 2; 3, 12345.6), ["DC", "LC"], ["A1-0", "A2-0"]) = 〔(: "": "DC", "LC"; "A1-0": 1.5, 2; "A2-0": 3, 12345.6 :)〕 kips`,
+  `lm2 = lm = 〔(: "": "DC", "LC"; "A1-0": 1.5, 2; "A2-0": 3, 12345.6 :)〕 kips`,
+  `lmq = labeledMatrix([1, 2], ["a""b", "c"]) = 〔(: "a""b", "c"; 1, 2 :)〕`
 ]
 
 const testSavedResults = async() => {
@@ -1173,6 +1197,12 @@ dateFormat: d mmm yyyy
 ¢\`ie = isnan(e) = @\`
 
 ¢\`nn = isnan(n) = @\`
+
+¢\`lm = labeledMatrix((1.5, 2; 3, 12345.6), ["DC", "LC"], ["A1-0", "A2-0"]) = ? kips\`
+
+¢?\`lm2 = lm = 〔(: "x" :)〕 kips\`
+
+¢\`lmq = labeledMatrix([1, 2], ["a""b", "c"]) = @\`
 `
   let output
   try {
@@ -1180,9 +1210,11 @@ dateFormat: d mmm yyyy
   } catch (err) {
     output = err.message
   }
+  // The saved file wraps long lines. Compare without the line breaks.
+  const unwrapped = output.replace(/ *\n */g, " ")
   for (const expectedOutput of savedResultTests) {
     numTests += 1
-    if (!output.includes(expectedOutput)) {
+    if (!unwrapped.includes(expectedOutput)) {
       numErrors += 1
       console.log("expected: " + expectedOutput)
       console.log("actual output:\n" + output)

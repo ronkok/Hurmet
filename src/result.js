@@ -6,6 +6,7 @@ import { formatDate, plainDate, isoDateString } from "./date"
 import { addTextEscapes, clone } from "./utils"
 import { Matrix, isMatrix, isVector } from "./matrix"
 import { DataFrame } from "./dataframe"
+import { LabeledMatrix } from "./labeledMatrix"
 import { Tuple } from "./tuple"
 import { Cpx } from "./complex"
 import { draw } from "./draw"
@@ -123,6 +124,22 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
         resultDisplay += "\\%"
         altResultDisplay += "%"
       }
+
+    } else if (result.dtype === dt.LABELEDMATRIX) {
+      let value = result.value
+      if (isUnitAware || (value.data && value.data.plain)) {
+        value = LabeledMatrix.withData(value, value.data.plain)
+      }
+      const showPercent = isPercent && LabeledMatrix.isNumeric(result)
+      if (showPercent) {
+        value = LabeledMatrix.withData(value, (value.dtype & dt.MATRIX)
+          ? value.data.map(row => row.map(e => times100(e)))
+          : value.data.map(e => times100(e)))
+      }
+      resultDisplay = LabeledMatrix.display(value, formatSpec, decimalFormat,
+        showPercent ? "\\%" : "")
+      altResultDisplay = LabeledMatrix.displayAlt(value, formatSpec, decimalFormat,
+        showPercent ? "%" : "")
 
     } else if (result.dtype === dt.DATAFRAME) {
       if (numNames > 1 && numNames !== result.value.data.length) {

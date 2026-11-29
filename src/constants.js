@@ -33,5 +33,6 @@ export const dt = Object.freeze({
   RICHTEXT: 262144,
   DICTIONARY: 524288,
   MACRO: 1048576,
-  SPREADSHEET: 2097152
+  SPREADSHEET: 2097152,
+  LABELEDMATRIX: 4194304 // A matrix with row and column labels. See labeledMatrix.js
 })

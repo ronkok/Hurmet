@@ -38,8 +38,8 @@ const convertFromBaseUnits = (oprnd, gauge, factor) => {
     : oprnd.value.map(row => row.map(e => Rnl.divide(e, factor)))
   if (!Rnl.isZero(gauge)) {
     conversion = (isVector(oprnd))
-      ? oprnd.value.map((e) => Rnl.subtract(e, gauge))
-      : oprnd.value.map(row => row.map(e => Rnl.subtract(e, gauge)))
+      ? conversion.map((e) => Rnl.subtract(e, gauge))
+      : conversion.map(row => row.map(e => Rnl.subtract(e, gauge)))
   }
   return Object.freeze(conversion)
 }
