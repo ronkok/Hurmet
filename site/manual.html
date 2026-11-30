@@ -7,7 +7,7 @@
    <link rel="manifest" href="/app.webmanifest">
    <link rel="icon" href="/images/favicon.svg">
    <link rel="stylesheet" href="/docStyles.min.css">
-   <script>globalThis.currencyRates = {"USD":"1.1014","JPY":"175.78","CZK":"24.428","DKK":"7.4752","GBP":"0.83450","HUF":"364.35","PLN":"4.4030","RON":"5.3493","SEK":"11.0950","CHF":"0.9244","ISK":"136.80","NOK":"10.5740","TRY":"55.5020","AUD":"1.6301","BRL":"6.2838","CAD":"1.5734","CNY":"7.3425","HKD":"8.6427","IDR":"20110.00","ILS":"3.5509","INR":"103.4520","KRW":"1470.23","MXN":"20.4429","MYR":"4.5102","NZD":"1.9971","PHP":"70.439","SGD":"1.4195","THB":"37.326","ZAR":"18.6610","EUR":"1.0"}</script>
+   <script>globalThis.currencyRates = {"USD":"1.0990","JPY":"174.35","CZK":"24.469","DKK":"7.4746","GBP":"0.83735","HUF":"373.55","PLN":"4.4583","RON":"5.3493","SEK":"11.2125","CHF":"0.9223","ISK":"137.20","NOK":"10.7180","TRY":"55.5788","AUD":"1.6487","BRL":"6.5259","CAD":"1.5723","CNY":"7.3388","HKD":"8.6150","IDR":"20071.37","ILS":"3.6737","INR":"101.8500","KRW":"1472.04","MXN":"20.9547","MYR":"4.5196","NZD":"1.9968","PHP":"70.091","SGD":"1.4160","THB":"37.262","ZAR":"19.1987","EUR":"1.0"}</script>
 </head>
 <body>
 <main>
@@ -443,6 +443,22 @@ a[5:end]  # returns &quot;efg&quot;</code></pre><p><strong>Math String</strong><
 <p><span class='hurmet-calc' data-entry='𝐀 & e'><math><mrow><mi>𝐀</mi><mo lspace="0.2222em" rspace="0.2222em">&amp;</mo><mi>e</mi></mrow></math></span> ↦ append an element to any vector</p>
 <p>Functions will mostly work element-wise on an matrix. Exception: functions <code>min()</code> and <code>max()</code> will find the minimum or maximum of the elements in the matrix.</p>
 <p>If you want to write a semi-colon inside parentheses and not create a matrix, use <code>\;</code>.</p></dd>
+<dt id='labeled-matrix'>Labeled Matrix</dt>
+<dd><p>A <em>labeled matrix</em> is a matrix annotated with column names and, optionally, row names. The labels are there for the reader. They make a big matrix of results legible. Create one with the <code>labeledMatrix(matrix, columnNames, rowNames)</code> function:</p>
+<div class="indented"><p><span class='hurmet-calc' data-entry='𝐏 = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"])'><math><mrow><mi>𝐏</mi><mo>=</mo><mi>labeledMatrix</mi><mo>⁡</mo><mrow><mo fence="true" form="prefix">(</mo><mrow><mo fence="true" form="prefix">(</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>1.2</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>3.3</mn></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mn>2.1</mn></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mn>3.2</mn></mtd></mtr></mtable><mo fence="true" form="postfix">)</mo></mrow><mo separator="true">,</mo><mspace width="0.2222em"></mspace><mrow><mo fence="true" form="prefix">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mtext>DC</mtext></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mtext>LC</mtext></mtd></mtr></mtable><mo fence="true" form="postfix">]</mo></mrow><mo separator="true">,</mo><mspace width="0.2222em"></mspace><mrow><mo fence="true" form="prefix">[</mo><mtable><mtr><mtd style="padding-left:0em;padding-right:5.9776pt;"><mtext>A1-0</mtext></mtd><mtd style="padding-left:5.9776pt;padding-right:0em;"><mtext>A2-0</mtext></mtd></mtr></mtable><mo fence="true" form="postfix">]</mo></mrow><mo fence="true" form="postfix">)</mo></mrow></mrow></math></span></p></div>
+<p>The result renders as:</p>
+<div class="indented"><p><span class='hurmet-tex' data-entry='𝐏 = \bordermatrix{ & \text{DC} & \text{LC} \cr \text{A1-0} & 1.2 & 3.3 \cr \text{A2-0} & 2.1 & 3.2 \cr}'><math><mrow><mi>𝐏</mi><mo>=</mo></mrow><mrow><mrow><mtable><mtr><mtd style="padding-left:0em;padding-right:0.0400em;"><mtext>A1-0</mtext></mtd><mtd style="padding-left:0.0400em;padding-right:0em;"><mpadded width="0px"><mphantom><mn>1.23.3</mn></mphantom></mpadded></mtd></mtr><mtr><mtd style="padding-left:0em;padding-right:0.0400em;"><mtext>A2-0</mtext></mtd><mtd style="padding-left:0.0400em;padding-right:0em;"><mpadded width="0px"><mphantom><mn>2.13.2</mn></mphantom></mpadded></mtd></mtr></mtable><mrow><mover><mrow><mo fence="true" form="prefix">(</mo><mtable><mtr><mtd style="display:block;height:0;padding-top:0;padding-bottom:0;padding-left:0em;"><mpadded height="0px" depth="0px"><mphantom><mtext>DC</mtext></mphantom></mpadded></mtd><mtd style="display:block;height:0;padding-top:0;padding-bottom:0;padding-right:0em;"><mpadded height="0px" depth="0px"><mphantom><mtext>LC</mtext></mphantom></mpadded></mtd></mtr><mtr><mtd style="padding-left:0em;"><mn>1.2</mn></mtd><mtd style="padding-right:0em;"><mn>3.3</mn></mtd></mtr><mtr><mtd style="padding-left:0em;"><mn>2.1</mn></mtd><mtd style="padding-right:0em;"><mn>3.2</mn></mtd></mtr></mtable><mo fence="true" form="postfix">)</mo></mrow><mstyle scriptlevel="0" displaystyle="false"><mtable><mtr><mtd style="padding-left:0em;"><mtext>DC</mtext></mtd><mtd style="padding-right:0em;"><mtext>LC</mtext></mtd></mtr><mtr><mtd style="display:block;height:0;padding-top:0;padding-bottom:0;padding-left:0em;"><mpadded height="0px" depth="0px"><mphantom><mn>1.2</mn></mphantom></mpadded></mtd><mtd style="display:block;height:0;padding-top:0;padding-bottom:0;padding-right:0em;"><mpadded height="0px" depth="0px"><mphantom><mn>3.3</mn></mphantom></mpadded></mtd></mtr><mtr><mtd style="display:block;height:0;padding-top:0;padding-bottom:0;padding-left:0em;"><mpadded height="0px" depth="0px"><mphantom><mn>2.1</mn></mphantom></mpadded></mtd><mtd style="display:block;height:0;padding-top:0;padding-bottom:0;padding-right:0em;"><mpadded height="0px" depth="0px"><mphantom><mn>3.2</mn></mphantom></mpadded></mtd></mtr></mtable></mstyle></mover></mrow></mrow></mrow></math></span></p></div>
+<p>A unit applies to the whole matrix, not to individual elements. All the elements must be of the same data type.</p>
+<p>In a saved Markdown file, Hurmet writes the result as a literal between <code>(:</code> and <code>:)</code>. Each row begins with its row name and a colon. The first row holds the column names, after an empty corner name:<br><code>(: &quot;&quot;: &quot;DC&quot;, &quot;LC&quot;; &quot;A1-0&quot;: 1.2, 3.3; &quot;A2-0&quot;: 2.1, 3.2 :)</code><br>Without row names, the colons are omitted:<br><code>(: &quot;DC&quot;, &quot;LC&quot;; 1.2, 3.3; 2.1, 3.2 :)</code></p></dd>
+<dt id='labeled-matrix-operations'>Labeled Matrix Operations</dt>
+<dd><p>Operators and functions work on a labeled matrix element by element and return a labeled matrix with the same labels. So you can check a whole set of connections in one calculation:</p>
+<div class="indented"><p><span class='hurmet-calc' data-entry='𝐏_u = 1.2 𝐏_D + 1.6 𝐏_L'><math><mrow><msub><mi mathvariant="normal">𝐏</mi><mtext>u</mtext></msub><mo>=</mo><mn>1.2</mn><mspace width="0.1667em"></mspace><mspace width="0.1667em"></mspace><msub><mi mathvariant="normal">𝐏</mi><mtext>D</mtext></msub><mo>+</mo><mn>1.6</mn><mspace width="0.1667em"></mspace><mspace width="0.1667em"></mspace><msub><mi mathvariant="normal">𝐏</mi><mtext>L</mtext></msub></mrow></math></span></p>
+<p><span class='hurmet-calc' data-entry='ok = 𝐏_u ≤ ϕ𝐑_n'><math><mrow><mpadded lspace="0"><mi>ok</mi></mpadded><mo>=</mo><msub><mi mathvariant="normal">𝐏</mi><mtext>u</mtext></msub><mo>≤</mo><mi>ϕ</mi><msub><mi mathvariant="normal">𝐑</mi><mtext>n</mtext></msub></mrow></math></span></p></div>
+<p>A labeled matrix combines only with a scalar, with a matrix of the same size, or with another labeled matrix that has the same labels. Combining two labeled matrices with different labels is an error, so rows from different connections can’t be mixed by accident.</p>
+<p>Multiplication is always element-wise: <span class='hurmet-calc' data-entry='𝐀 * 𝐁'><math><mrow><mi>𝐀</mi><mo>∗</mo><mi>𝐁</mi></mrow></math></span> and <span class='hurmet-calc' data-entry='𝐀 ∘ 𝐁'><math><mrow><mi>𝐀</mi><mo>∘</mo><mi>𝐁</mi></mrow></math></span> multiply corresponding elements. A cross product, <span class='hurmet-calc' data-entry='𝐀 × 𝐁'><math><mrow><mi>𝐀</mi><mo>×</mo><mi>𝐁</mi></mrow></math></span>, a dot product, <span class='hurmet-calc' data-entry='𝐀 ⋅ 𝐁'><math><mrow><mi>𝐀</mi><mo>⋅</mo><mi>𝐁</mi></mrow></math></span>, or an implicit product, <span class='hurmet-calc' data-entry='𝐀 𝐁'><math><mrow><mi>𝐀</mi><mi>𝐁</mi></mrow></math></span>, is an error, since those suggest linear algebra. A scalar coefficient, as in <span class='hurmet-calc' data-entry='1.2 𝐀'><math><mrow><mn>1.2</mn><mspace width="0.1667em"></mspace><mi>𝐀</mi></mrow></math></span>, is fine. <span class='hurmet-calc' data-entry='𝐀^(-1)'><math><msup><mi>𝐀</mi><mrow><mtext>-</mtext><mn>1</mn></mrow></msup></math></span> is element-wise, not a matrix inverse.</p>
+<p><span class='hurmet-calc' data-entry='𝐀^T'><math><msup><mi>𝐀</mi><mi>T</mi></msup></math></span> or <code>transpose(𝐀)</code> swaps the rows and columns, labels included. A labeled matrix without row names cannot be transposed.</p>
+<p>Comparisons, such as <span class='hurmet-calc' data-entry='𝐀 ≤ 𝐁'><math><mrow><mi>𝐀</mi><mo>≤</mo><mi>𝐁</mi></mrow></math></span>, return a labeled matrix of <code>true</code> and <code>false</code>. Reducing functions, such as <code>max(𝐀)</code>, <code>min(𝐀)</code>, and <code>sum(𝐀)</code>, return a single number.</p>
+<p>These are not available for a labeled matrix: <span class='hurmet-calc' data-entry='|𝐀|'><math><mrow><mi>|</mi><mi>𝐀</mi><mi>|</mi></mrow></math></span> (a determinant), concatenation with <code>&amp;</code>, <code>hcat</code>, or <code>vcat</code>, and access to elements by index.</p></dd>
 <dt id='data-frame'>Data Frame</dt>
 <dd><p>A <em>data frame</em> is a two dimensional data structure that can be accessed with row names and column names or by row indices and column indices.</p>
 <p>Each datum can be a number, a string, <code>true</code>, or <code>false</code>. A missing item will be taken to be <code>undefined</code>. All data in a column must be of the same data type. A column of numbers can be assigned a unit of measure.</p>
@@ -659,14 +675,16 @@ ${w_dead}	30	40`` &#x27;lbf/ft&#x27; = %% lbf/ft</code></pre><p>Note that you mu
 <dd><p>floor. Always rounds down. Real numbers only.</p></dd>
 <dt id='gcd'>gcd(<em>m</em>, <em>n</em>)</dt>
 <dd><p>Greatest common divisor of two integers.</p></dd>
-<dt id='hcat'>hcat(<em>v</em>, <em>x</em>)</dt>
-<dd><p>Horizontal concatenation of: two strings, or two matrices, or an element onto a vector, or a variable onto a map, or a vector onto a data frame.</p></dd>
+<dt id='hcat'>hcat(<em>a</em>, <em>b</em>, …)</dt>
+<dd><p>Horizontal concatenation of: strings, or matrices, or elements onto a vector, or a variable onto a map, or a vector onto a data frame. Takes any number of arguments, concatenated from left to right. So <span class='hurmet-calc' data-entry='hcat(𝐚, 𝐛, 𝐜)'><math><mrow><mi>hcat</mi><mo>⁡</mo><mo form="prefix" stretchy="false">(</mo><mi>𝐚</mi><mo separator="true">,</mo><mspace width="0.2222em"></mspace><mi>𝐛</mi><mo separator="true">,</mo><mspace width="0.2222em"></mspace><mi>𝐜</mi><mo form="postfix" stretchy="false">)</mo></mrow></math></span> makes a matrix of three column vectors.</p></dd>
 <dt id='hypot'>hypot(<em>x</em><em><sub>1</sub></em>, <em>x</em><em><sub>2</sub></em>, …, <em>x</em><em><sub>n</sub></em>)</dt>
 <dd><p><span class='hurmet-calc' data-entry='√(x_1^2 + x_2^2 + ⋯ + x_n^2)'><math><msqrt><mrow><msubsup><mi>x</mi><mtext>1</mtext><mn class="tml-sml-pad">2</mn></msubsup><mo>+</mo><msubsup><mi>x</mi><mtext>2</mtext><mn class="tml-sml-pad">2</mn></msubsup><mo>+</mo><mo>⋯</mo><mo>+</mo><msubsup><mi>x</mi><mtext>n</mtext><mn class="tml-sml-pad">2</mn></msubsup></mrow></msqrt></math></span>   …done in a way that avoids overflow. Real numbers only.</p></dd>
 <dt id='imag'>imag(<em>z</em>)</dt>
 <dd><p>Imaginary part of a complex number.</p></dd>
 <dt id='isnan'>isnan(<em>x</em>)</dt>
 <dd><p>Returns <code>true</code> if the argument is not numeric, if it is an error, or if it depends on a variable that is missing or has no value. Otherwise, <code>false</code>. For example, if <span class='hurmet-calc' data-entry='e = 1/0'><math><mrow><mi>e</mi><mo>=</mo><mstyle displaystyle="true" scriptlevel="0"><mfrac><mn>1</mn><mn>0</mn></mfrac></mstyle></mrow></math></span>, then <span class='hurmet-calc' data-entry='isnan(e)'><math><mrow><mi>isnan</mi><mo>⁡</mo><mo form="prefix" stretchy="false">(</mo><mi>e</mi><mo form="postfix" stretchy="false">)</mo></mrow></math></span> returns <code>true</code>.</p></dd>
+<dt id='labeledmatrix'>labeledMatrix(<em>matrix</em>, <em>columnNames</em>, <em>rowNames</em>)</dt>
+<dd><p>Returns a <a href='#labeled-matrix'>labeled matrix</a>: the matrix, annotated with column names and the optional row names. Each set of names must be a vector of strings, one name per column or row. A single name may be a string.</p></dd>
 <dt id='length'>length(a)</dt>
 <dd><p>The length of a string or the number of elements in a matrix or vector.</p></dd>
 <dt id='lerp'>lerp(<strong>X</strong>, <strong>Y</strong>, index)</dt>
@@ -714,8 +732,8 @@ ${w_dead}	30	40`` &#x27;lbf/ft&#x27; = %% lbf/ft</code></pre><p>Note that you mu
 <dd><p>Returns the current date.</p></dd>
 <dt id='transpose'>transpose(<em>M</em>)</dt>
 <dd><p>Transpose a matrix.</p></dd>
-<dt id='vcat'>vcat(<em>v</em>, <em>x</em>)</dt>
-<dd><p>Vertical concatenation of: two matrices, or an element onto a vertical vector.</p></dd>
+<dt id='vcat'>vcat(<em>a</em>, <em>b</em>, …)</dt>
+<dd><p>Vertical concatenation of: matrices, or elements onto a vertical vector. Takes any number of arguments, concatenated from top to bottom.</p></dd>
 <dt id='zeros'>zeros(<em>m</em>, <em>n</em>)</dt>
 <dd><p>Returns a <em>m</em> × <em>n</em> matrix filled with zeros.  Arguments must be integers.</p></dd>
 <dt id='γ'>Γ(<em>z</em>)</dt>
@@ -758,17 +776,20 @@ ${w_dead}	30	40`` &#x27;lbf/ft&#x27; = %% lbf/ft</code></pre><p>Note that you mu
 <p>The <code>\sum</code> and <code>^4</code> will auto-correct into more descriptive terms and the input text ends up like this:<br><code>∑_(n=0)⁴ 2 n = ?</code>.</p>
 <h2 id='overloading'>Overloading</h2>
 <p>Overloading summary. That is, Hurmet  math operators and functions will work on all the data types tablulated below. They also work on a Hurmet quantity that takes any of these shapes:</p>
-<table class="c2c c3c c4c c5c c6c"><tr><th></th>
+<table class="c2c c3c c4c c5c c6c c7c"><tr><th></th>
 <th>scalar</th>
 <th>vector</th>
 <th>matrix</th>
+<th>labeled<br>matrix</th>
 <th>map</th>
 <th>map with<br>vector values</th></tr>
-<tr><td>scalar</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
-<tr><td>vector</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td></td></tr>
-<tr><td>matrix</td><td>✓</td><td>✓</td><td>✓</td><td></td><td></td></tr>
-<tr><td>map</td><td>✓</td><td>✓</td><td></td><td></td><td></td></tr>
-<tr><td>map with<br>vector values</td><td>✓</td><td></td><td></td><td></td><td></td></tr></table>
+<tr><td>scalar</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>vector</td><td>✓</td><td>✓</td><td>✓</td><td>✓*</td><td>✓</td><td></td></tr>
+<tr><td>matrix</td><td>✓</td><td>✓</td><td>✓</td><td>✓*</td><td></td><td></td></tr>
+<tr><td>labeled matrix</td><td>✓</td><td>✓*</td><td>✓*</td><td>✓*</td><td></td><td></td></tr>
+<tr><td>map</td><td>✓</td><td>✓</td><td></td><td></td><td></td><td></td></tr>
+<tr><td>map with<br>vector values</td><td>✓</td><td></td><td></td><td></td><td></td><td></td></tr></table>
+<p>* Element-wise, and only with an operand of the same size. Two labeled matrices must have the same labels.</p>
 <p>Also, a unit-less number can be multiplied times a data frame that has numeric values.</p>
 <h2 id='unit-aware-calculations'>Unit-Aware Calculations</h2>
 <p>Hurmet has a data type called a <a href='#quantity'>quantity</a> that contains both a numeric magnitude and a unit of measure. In a Hurmet calculation editing box, you transform a number into a quantity literal by appending a unit name. Either omit any space before the unit name or write the unit name between single quotation marks. Examples:</p>
@@ -1259,6 +1280,7 @@ const titleRegEx = /([^.\\/]+)\.md$/;  // A helper.
 <li class="tight"><p><a href='#complex-number'>Complex Number</a></p></li>
 <li class="tight"><p><a href='#unit'>Unit</a></p></li>
 <li class="tight"><p><a href='#matrix'>Matrix</a></p></li>
+<li class="tight"><p><a href='#labeled-matrix'>Labeled Matrix</a></p></li>
 <li class="tight"><p><a href='#data-frame'>Data Frame</a></p></li>
 <li class="tight"><p><a href='#map'>Map</a></p></li>
 <li class="tight"><p><a href='#date'>Date</a></p></li>

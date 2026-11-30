@@ -107,7 +107,13 @@ const errorMessages = Object.freeze({
     UNIT_IN_EL: "Error. Use a non-unit-aware calculation to construct matrix elements.",
     LM_MATRIX:  "Error. The first argument to labeledMatrix must be a vector or matrix.",
     LM_NAMES:   "Error. The @ of a labeledMatrix must be a vector of strings.",
-    LM_COUNT:   "Error. The number of @ does not match the size of the matrix."
+    LM_COUNT:   "Error. The number of @ does not match the size of the matrix.",
+    LM_LABELS:  "Error. The labels of the two labeled matrices do not match.",
+    LM_SHAPE:   "Error. A labeled matrix can combine only with a scalar, " +
+                "a matrix of the same size, or a labeled matrix with the same labels.",
+    LM_OP:      "Error. @ is not available for a labeled matrix.",
+    LM_MULT:    "Error. Multiply a labeled matrix element-wise, with * or ∘, not @.",
+    LM_TRANSPOSE: "Error. A labeled matrix without row names cannot be transposed."
   }
 })
 

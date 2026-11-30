@@ -698,8 +698,8 @@ export const multivarFunction = (arity, functionName, args) => {
   if (args.length === 1) {
     const list = isVector(args[0])
       ? args[0].value
-      : (args.dtype & dt.MATRIX)
-      // TODO: fix the next line.
+      : (args[0].dtype & dt.MATRIX)
+      // Flatten one level only. Each element, a rational, is itself an array.
       ? args[0].value.flat()
       : args[0].value
 

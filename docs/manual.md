@@ -1110,6 +1110,39 @@ Labeled Matrix
     Without row names, the colons are omitted:\
     `(: "DC", "LC"; 1.2, 3.3; 2.1, 3.2 :)`
 
+Labeled Matrix Operations
+
+:   Operators and functions work on a labeled matrix element by element and return a
+    labeled matrix with the same labels. So you can check a whole set of connections
+    in one calculation:
+
+    ::: indented
+    ¢` 𝐏_u = 1.2 𝐏_D + 1.6 𝐏_L `
+
+    ¢` ok = 𝐏_u ≤ ϕ𝐑_n `
+    :::
+
+    A labeled matrix combines only with a scalar, with a matrix of the same size, or
+    with another labeled matrix that has the same labels. Combining two labeled
+    matrices with different labels is an error, so rows from different connections
+    can’t be mixed by accident.
+
+    Multiplication is always element-wise: ¢`𝐀 * 𝐁` and ¢`𝐀 ∘ 𝐁` multiply
+    corresponding elements. A cross product, ¢`𝐀 × 𝐁`, a dot product, ¢`𝐀 ⋅ 𝐁`, or an
+    implicit product, ¢`𝐀 𝐁`, is an error, since those suggest linear algebra. A
+    scalar coefficient, as in ¢`1.2 𝐀`, is fine. ¢`𝐀^(-1)` is element-wise, not a
+    matrix inverse.
+
+    ¢`𝐀^T` or `transpose(𝐀)` swaps the rows and columns, labels included. A labeled
+    matrix without row names cannot be transposed.
+
+    Comparisons, such as ¢`𝐀 ≤ 𝐁`, return a labeled matrix of `true` and `false`.
+    Reducing functions, such as `max(𝐀)`, `min(𝐀)`, and `sum(𝐀)`, return a single
+    number.
+
+    These are not available for a labeled matrix: ¢`|𝐀|` (a determinant),
+    concatenation with `&`, `hcat`, or `vcat`, and access to elements by index.
+
 Data Frame
 
 :   A _data frame_ is a two dimensional data structure that can be accessed with
@@ -1874,13 +1907,17 @@ Overloading summary. That is, Hurmet  math operators and functions will work on
 all the data types tablulated below. They also work on a Hurmet quantity that
 takes any of these shapes:
 
-|                           | scalar | vector | matrix | map | map with<br>vector values |
-|:--------------------------|:------:|:------:|:------:|:---:|:-------------------------:|
-| scalar                    | ✓      | ✓      | ✓      | ✓   | ✓                         |
-| vector                    | ✓      | ✓      | ✓      | ✓   |                           |
-| matrix                    | ✓      | ✓      | ✓      |     |                           |
-| map                       | ✓      | ✓      |        |     |                           |
-| map with<br>vector values | ✓      |        |        |     |                           |
+|                           | scalar | vector | matrix | labeled<br>matrix | map | map with<br>vector values |
+|:--------------------------|:------:|:------:|:------:|:-----------------:|:---:|:-------------------------:|
+| scalar                    | ✓      | ✓      | ✓      | ✓                 | ✓   | ✓                         |
+| vector                    | ✓      | ✓      | ✓      | ✓\*               | ✓   |                           |
+| matrix                    | ✓      | ✓      | ✓      | ✓\*               |     |                           |
+| labeled matrix            | ✓      | ✓\*    | ✓\*    | ✓\*               |     |                           |
+| map                       | ✓      | ✓      |        |                   |     |                           |
+| map with<br>vector values | ✓      |        |        |                   |     |                           |
+
+\* Element-wise, and only with an operand of the same size. Two labeled matrices must
+have the same labels.
 
 Also, a unit-less number can be multiplied times a data frame that has numeric values.
 

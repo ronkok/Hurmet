@@ -846,6 +846,7 @@ const binary = {
         }
         return m.map(row => row.map(e => Rnl.power(e, x)))
       },
+      elementPower(m, x) { return m.map(row => row.map(e => Rnl.power(e, x))) },
       modulo(m, x) { return m.map(row => row.map(e => Rnl.mod(e, x))) },
       rem(m, x)    { return m.map(row => row.map(e => Rnl.rem(e, x))) }
     },
@@ -1254,9 +1255,12 @@ const relations = {
     },
     matrix: {
       relate(op, m1, m2, yPrev) {
-        if (yPrev === undefined) {
-          return m1.map((e, i) => compare(op, e, m2[i], undefined))
+        // Element-wise comparison of two matrices.
+        if (m1.length !== m2.length || m1[0].length !== m2[0].length) {
+          return errorOprnd("MIS_ELNUM")
         }
+        return m1.map((row, i) => row.map((e, j) => compare(op, e, m2[i][j],
+          yPrev === undefined ? undefined : Array.isArray(yPrev) ? yPrev[i][j] : yPrev)))
       }
     }
   }

@@ -109,7 +109,9 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
       }
 
     } else if (isMatrix(result)) {
-      const matrix = (isUnitAware || result.value.plain)
+      // A unit-aware numeric result has a plain value, converted to the display unit.
+      // A boolean result, e.g. from a comparison, has none.
+      const matrix = result.value.plain
         ? { value: result.value.plain, dtype: result.dtype }
         : isPercent && isVector(result)
         ? { value: result.value.map(e => times100(e)), dtype: result.dtype }
@@ -127,7 +129,8 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
 
     } else if (result.dtype === dt.LABELEDMATRIX) {
       let value = result.value
-      if (isUnitAware || (value.data && value.data.plain)) {
+      if (value.data && value.data.plain) {
+        // A numeric result, converted to the display unit. (A boolean result has no plain.)
         value = LabeledMatrix.withData(value, value.data.plain)
       }
       const showPercent = isPercent && LabeledMatrix.isNumeric(result)

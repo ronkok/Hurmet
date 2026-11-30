@@ -82,13 +82,13 @@ const isNumeric = oprnd => {
   return oprnd.dtype === dt.LABELEDMATRIX && Boolean(oprnd.value.dtype & dt.RATIONAL)
 }
 
-const withData = (value, data) => {
+const withData = (value, data, dtype = value.dtype) => {
   // Return a new value object with the same labels and new data.
   return {
     rowNames: value.rowNames,
     columnNames: value.columnNames,
     data,
-    dtype: value.dtype
+    dtype
   }
 }
 
@@ -97,6 +97,99 @@ const normalize = value => {
     ? value.data.map(row => row.map(e => Rnl.normalize(e)))
     : value.data.map(e => Rnl.normalize(e))
   return withData(value, data)
+}
+
+/*
+ * Operations on labeled matrices.
+ * evaluate.js calls prepareOperands() before it runs an element-wise operator or function.
+ * That unwraps each labeled operand into an ordinary vector or matrix operand, so the
+ * existing matrix code does the work. Then evaluate.js calls rewrap() on the result.
+ */
+
+const shapeBits = dt.ROWVECTOR + dt.COLUMNVECTOR + dt.MATRIX
+
+const sameShape = (data1, dtype1, data2, dtype2) => {
+  if ((dtype1 & shapeBits) !== (dtype2 & shapeBits)) { return false }
+  const [r1, c1] = dimensions(data1, dtype1)
+  const [r2, c2] = dimensions(data2, dtype2)
+  return r1 === r2 && c1 === c2
+}
+
+const sameNames = (a, b) => {
+  if (a === null || b === null) { return a === b }
+  return a.length === b.length && a.every((name, i) => name === b[i])
+}
+
+const sameLabels = (v1, v2) => {
+  return sameNames(v1.rowNames, v2.rowNames) && sameNames(v1.columnNames, v2.columnNames)
+}
+
+const unwrap = oprnd => {
+  return Object.freeze({ value: oprnd.value.data, unit: oprnd.unit, dtype: oprnd.value.dtype })
+}
+
+const prepareOperands = (stack, numArgs, checkShape = true) => {
+  // Check the top numArgs operands on the stack. If any is a labeled matrix, replace each
+  // labeled matrix with its unwrapped data and return the labels (the value object of the
+  // first labeled matrix). Return null if there is no labeled matrix, or an error operand.
+  if (numArgs < 1 || stack.length < numArgs) { return null }
+  const start = stack.length - numArgs
+  let labels = null
+  for (let k = start; k < stack.length; k++) {
+    const oprnd = stack[k]
+    if (oprnd && oprnd.dtype === dt.LABELEDMATRIX) {
+      if (labels === null) {
+        labels = oprnd.value
+      } else if (!sameLabels(labels, oprnd.value)) {
+        return errorOprnd("LM_LABELS")
+      }
+    }
+  }
+  if (labels === null) { return null }
+  for (let k = start; k < stack.length; k++) {
+    const oprnd = stack[k]
+    if (oprnd.dtype === dt.LABELEDMATRIX) {
+      stack[k] = unwrap(oprnd)
+    } else if (checkShape && (isMatrix(oprnd) || (oprnd.dtype & dt.MAP) ||
+                oprnd.dtype === dt.DATAFRAME)) {
+      const fits = isMatrix(oprnd) &&
+        sameShape(oprnd.value, oprnd.dtype, labels.data, labels.dtype)
+      if (!fits) { return errorOprnd("LM_SHAPE") }
+    }
+  }
+  return labels
+}
+
+const rewrap = (oprnd, labels) => {
+  // If oprnd is a vector or matrix the same shape as the labeled data, return it labeled.
+  // Otherwise, e.g. a scalar from max(), return it unchanged.
+  if (!isMatrix(oprnd) || !sameShape(oprnd.value, oprnd.dtype, labels.data, labels.dtype)) {
+    return oprnd
+  }
+  return Object.freeze({
+    value: withData(labels, oprnd.value, oprnd.dtype),
+    unit: oprnd.unit,
+    dtype: dt.LABELEDMATRIX
+  })
+}
+
+const transpose = oprnd => {
+  // Swap the row names and column names. A matrix without row names can't be transposed,
+  // because the result would have no column names.
+  const value = oprnd.value
+  if (value.rowNames === null) { return errorOprnd("LM_TRANSPOSE") }
+  const result = Matrix.transpose(unwrap(oprnd))
+  if (result.dtype === dt.ERROR) { return result }
+  return Object.freeze({
+    value: {
+      rowNames: value.columnNames,
+      columnNames: value.rowNames,
+      data: result.value,
+      dtype: result.dtype
+    },
+    unit: oprnd.unit,
+    dtype: dt.LABELEDMATRIX
+  })
 }
 
 const convertFromBaseUnits = (value, gauge, factor) => {
@@ -140,6 +233,9 @@ export const LabeledMatrix = Object.freeze({
   fromArgs,
   isNumeric,
   withData,
+  prepareOperands,
+  rewrap,
+  transpose,
   normalize,
   convertFromBaseUnits,
   convertToBaseUnits,

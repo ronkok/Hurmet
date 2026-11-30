@@ -481,6 +481,15 @@ hurmet.calculate(`function loadCaseBuilder(m)
   return labeledMatrix(hcat(DC, LC, SC), ["DC", "LC", "SC"], m.location)
 end`, vars)
 
+// Labeled matrices for tests of element-wise operations
+hurmet.calculate(`LP = labeledMatrix((1.2, 3.3, 4.5; 2.1, 3.2, 3.3), ["DC", "LC", "SC"], ["A1-0", "A2-0"]) = !`, vars)
+hurmet.calculate(`LQ = labeledMatrix((1, 1, 1; 2, 2, 2), ["DC", "LC", "SC"], ["A1-0", "A2-0"]) = !`, vars)
+hurmet.calculate(`LR = labeledMatrix((1, 1, 1; 2, 2, 2), ["DC", "LC", "XX"], ["A1-0", "A2-0"]) = !`, vars)
+hurmet.calculate(`LN = labeledMatrix((1, 2; 4, 5), ["a", "b"]) = !`, vars)
+hurmet.calculate(`LV = labeledMatrix([1.5; 3], "axial", ["A1-0", "A2-0"]) = !`, vars)
+hurmet.calculate(`LM = (10, 20, 30; 40, 50, 60) = !`, vars)
+hurmet.calculate(`LK = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1", "A2"]) = ? kips`, vars)
+
   // Calculations.
   const calcTests = [
     // input string, expected RPN, expected result
@@ -590,6 +599,52 @@ end`, vars)
     [`labeledMatrix(loads.dead, "DC", loads.location) = @`, `¿loads "dead" . "DC" ¿loads "location" . labeledMatrix 3`, `(: "": "DC"; "A1-0": 1.2; "A2-0": 2.1 :)`],
     [`loadCaseBuilder(loads) = @`, `¿loads function loadCaseBuilder 1`, `(: "": "DC", "LC", "SC"; "A1-0": 1.68, 8.97, 10.29; "A2-0": 2.94, 9.29, 9.4 :)`],
     [`labeledMatrix((1, 2; 3, 4), ["a"]) = @`, `®1/1 ®2/1 ®3/1 ®4/1 matrix 2 2 "a" matrix 1 1 labeledMatrix 2`, `Error. The number of column names does not match the size of the matrix.`],
+    [`max((1, 5; 2, 4)) = @`, `®1/1 ®5/1 ®2/1 ®4/1 matrix 2 2 max 1`, `5`],
+    [`sum((1, 5; 2, 4)) = @`, `®1/1 ®5/1 ®2/1 ®4/1 matrix 2 2 sum 1`, `12`],
+    [`(1, 5; 2, 4) < (2, 2; 2, 2) = @`, `®1/1 ®5/1 ®2/1 ®4/1 matrix 2 2 ®2/1 ®2/1 ®2/1 ®2/1 matrix 2 2 <`, `(true, false; false, false)`],
+    [`LP + 1 = @`, `¿LP ®1/1 +`, `(: "": "DC", "LC", "SC"; "A1-0": 2.2, 4.3, 5.5; "A2-0": 3.1, 4.2, 4.3 :)`],
+    [`1 - LP = @`, `®1/1 ¿LP -`, `(: "": "DC", "LC", "SC"; "A1-0": -0.2, -2.3, -3.5; "A2-0": -1.1, -2.2, -2.3 :)`],
+    [`LP - LQ = @`, `¿LP ¿LQ -`, `(: "": "DC", "LC", "SC"; "A1-0": 0.2, 2.3, 3.5; "A2-0": 0.1, 1.2, 1.3 :)`],
+    [`LP + LR = @`, `¿LP ¿LR +`, `Error. The labels of the two labeled matrices do not match.`],
+    [`-LP = @`, `¿LP ~`, `(: "": "DC", "LC", "SC"; "A1-0": -1.2, -3.3, -4.5; "A2-0": -2.1, -3.2, -3.3 :)`],
+    [`2 LP = @`, `®2/1 ¿LP ⌧`, `(: "": "DC", "LC", "SC"; "A1-0": 2.4, 6.6, 9; "A2-0": 4.2, 6.4, 6.6 :)`],
+    [`LP / 2 = @`, `¿LP ®2/1 /`, `(: "": "DC", "LC", "SC"; "A1-0": 0.6, 1.65, 2.25; "A2-0": 1.05, 1.6, 1.65 :)`],
+    [`LP * LQ = @`, `¿LP ¿LQ *`, `(: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 4.2, 6.4, 6.6 :)`],
+    [`LP ∘ LQ = @`, `¿LP ¿LQ ∘`, `(: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 4.2, 6.4, 6.6 :)`],
+    [`LP × LQ = @`, `¿LP ¿LQ ×`, `Error. Multiply a labeled matrix element-wise, with * or ∘, not ×.`],
+    [`LP LQ = @`, `¿LP ¿LQ ⌧`, `Error. Multiply a labeled matrix element-wise, with * or ∘, not a space.`],
+    [`LP · LQ = @`, `¿LP ¿LQ ·`, `Error. Multiply a labeled matrix element-wise, with * or ∘, not ·.`],
+    [`LP / LQ = @`, `¿LP ¿LQ /`, `(: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 1.05, 1.6, 1.65 :)`],
+    [`LN^(-1) = @`, `¿LN ®-1/1 ^`, `(: "a", "b"; 1, 0.5; 0.25, 0.2 :)`],
+    [`LP^2 = @`, `¿LP ®2/1 ^`, `(: "": "DC", "LC", "SC"; "A1-0": 1.44, 10.89, 20.25; "A2-0": 4.41, 10.24, 10.89 :)`],
+    [`2^LN = @`, `®2/1 ¿LN ^`, `(: "a", "b"; 2, 4; 16, 32 :)`],
+    [`LP + LM = @`, `¿LP ¿LM +`, `(: "": "DC", "LC", "SC"; "A1-0": 11.2, 23.3, 34.5; "A2-0": 42.1, 53.2, 63.3 :)`],
+    [`LP * LM = @`, `¿LP ¿LM *`, `(: "": "DC", "LC", "SC"; "A1-0": 12, 66, 135; "A2-0": 84, 160, 198 :)`],
+    [`LP + [1, 2, 3] = @`, `¿LP ®1/1 ®2/1 ®3/1 matrix 1 3 +`, `Error. A labeled matrix can combine only with a scalar, a matrix of the same size, or a labeled matrix with the same labels.`],
+    [`LP^T = @`, `¿LP ¿T ^`, `(: "": "A1-0", "A2-0"; "DC": 1.2, 2.1; "LC": 3.3, 3.2; "SC": 4.5, 3.3 :)`],
+    [`transpose(LP) = @`, `¿LP transpose`, `(: "": "A1-0", "A2-0"; "DC": 1.2, 2.1; "LC": 3.3, 3.2; "SC": 4.5, 3.3 :)`],
+    [`LN^T = @`, `¿LN ¿T ^`, `Error. A labeled matrix without row names cannot be transposed.`],
+    [`sqrt(LN) = @`, `¿LN sqrt`, `(: "a", "b"; 1, 1.4142135623731; 2, 2.23606797749979 :)`],
+    [`abs(-LN) = @`, `¿LN ~ abs`, `(: "a", "b"; 1, 2; 4, 5 :)`],
+    [`round(LP) = @`, `¿LP round`, `(: "": "DC", "LC", "SC"; "A1-0": 1, 3, 5; "A2-0": 2, 3, 3 :)`],
+    [`max(LP) = @`, `¿LP max 1`, `4.5`],
+    [`min(LP) = @`, `¿LP min 1`, `1.2`],
+    [`sum(LP) = @`, `¿LP sum 1`, `17.6`],
+    [`LP ≤ 4 = @`, `¿LP ®4/1 ≤`, `(: "": "DC", "LC", "SC"; "A1-0": true, true, false; "A2-0": true, true, true :)`],
+    [`LP > LQ = @`, `¿LP ¿LQ >`, `(: "": "DC", "LC", "SC"; "A1-0": true, true, true; "A2-0": true, true, true :)`],
+    [`(LP < 4) and (LP > 2) = @`, `¿LP ®4/1 < ¿LP ®2/1 > and`, `(: "": "DC", "LC", "SC"; "A1-0": false, true, false; "A2-0": true, true, true :)`],
+    [`|LP| = @`, `¿LP |`, `Error. | is not available for a labeled matrix.`],
+    [`LP & 1 = @`, `¿LP ®1/1 &`, `Error. & is not available for a labeled matrix.`],
+    [`hcat(LP, LP) = @`, `¿LP ¿LP hcat 2`, `Error. hcat is not available for a labeled matrix.`],
+    [`LP[1, 2] = @`, `¿LP ®1/1 ®2/1 [] 2`, `Error. [] is not available for a labeled matrix.`],
+    [`LV + 1 = @`, `¿LV ®1/1 +`, `(: "": "axial"; "A1-0": 2.5; "A2-0": 4 :)`],
+    [`LV * [2; 3] = @`, `¿LV ®2/1 ®3/1 matrix 2 1 *`, `(: "": "axial"; "A1-0": 3; "A2-0": 9 :)`],
+    [`LK + LK = @@ kips`, `¿LK ¿LK +`, `(: "": "DC", "LC"; "A1": 2.4, 6.6; "A2": 4.2, 6.4 :) kips`],
+    [`LK + LK = @@ kN`, `¿LK ¿LK +`, `(: "": "DC", "LC"; "A1": 10.6757318766252, 29.3582626607193; "A2": 18.6825307840941, 28.4686183376672 :) kN`],
+    [`LK * 2 'ft' = @@ kip·ft`, `¿LK ®2/1 applyUnit ft *`, `(: "": "DC", "LC"; "A1": 2.4, 6.6; "A2": 4.2, 6.4 :) kip·ft`],
+    [`LK + 1 = @@ kips`, `¿LK ®1/1 +`, `Error. Adding incompatible units. kips`],
+    [`LK ≤ 3 'kips' = @@`, `¿LK ®3/1 applyUnit kips ≤`, `(: "": "DC", "LC"; "A1": true, false; "A2": true, false :)`],
+    [`max(LK) = @@ kips`, `¿LK max 1`, `3.3 kips`],
     [`rebar & radius = @`, `¿rebar ¿radius &`, "``	diameter	area	radius\nunit	in	in²	in\n#3	0.375	0.11	0.375\n#4	0.5	0.2	0.25\n#5	0.625	0.31	0.3125\n#6	0.75	0.44	0.375``"],
     ["2 frameRow = @", `®2/1 ¿frameRow ⌧`, "``#4	#5	area\n0.44	0.62	0.88``"],
     ["frameRow + [1; 2; 3] = @", `¿frameRow ®1/1 ®2/1 ®3/1 matrix 3 1 +`, "``#4	#5	area\n1.22	1.31	1.44``"],

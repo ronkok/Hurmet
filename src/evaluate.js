@@ -92,6 +92,41 @@ const binaryShapesOf = (o1, o2) => {
   return [shape1, shape2, needsMultBreakdown]
 }
 
+// Operators and functions that work element-wise on a labeled matrix, with their number
+// of operands. A reducer, e.g. max(), reads its number of operands from the next token.
+// See labeledMatrix.js.
+const labeledOps = (() => {
+  const ops = new Map()
+  const binary = ["+", ".+", "-", ".-", "×", "·", "*", "∗", "∘", "⌧", "/", "./", "//",
+    "///", "∕", "^", ".^", "modulo", "=", "==", "⩵", "<", ">", "<=", "≤", ">=", "≥",
+    "≠", "!=", "and", "&&", "or", "||", "∧", "∨", "⊻", "logn", "atan2", "mod", "rem",
+    "roundn", "string"]
+  const unary = ["~", "√", "∛", "∜", "abs", "cos", "sin", "tan", "acos", "asin", "atan",
+    "sec", "csc", "cot", "asec", "acsc", "acot", "exp", "log", "ln", "log10", "log2", "cosh",
+    "sinh", "tanh", "sech", "csch", "coth", "acosh", "asinh", "atanh", "asech", "acsch",
+    "acoth", "gamma", "Γ", "lgamma", "lfact", "factorial", "cosd", "sind", "tand", "acosd",
+    "asind", "atand", "secd", "cscd", "cotd", "asecd", "acscd", "acotd", "ceil", "floor",
+    "round", "sqrt", "sign"]
+  const reducers = ["max", "min", "sum", "product", "mean", "median", "variance", "stddev"]
+  binary.forEach(tkn => ops.set(tkn, 2))
+  unary.forEach(tkn => ops.set(tkn, 1))
+  reducers.forEach(tkn => ops.set(tkn, "reducer"))
+  return ops
+})()
+
+// Operators that would give a misleading result on a labeled matrix, with their number
+// of operands. E.g. |𝐀| is a determinant.
+const labeledNotAvailable = new Map([["|", 1], ["‖", 1], ["!", 1], ["‼", 1], ["!!", 1],
+  ["%", 1], ["not", 1], ["¬", 1], ["&", 2], ["trace", 1], ["hcat", "reducer"],
+  ["vcat", "reducer"], ["[]", "accessor"]])
+
+const hasLabeledOperand = (stack, numArgs) => {
+  for (let k = Math.max(0, stack.length - numArgs); k < stack.length; k++) {
+    if (stack[k] && stack[k].dtype === dt.LABELEDMATRIX) { return true }
+  }
+  return false
+}
+
 const matrixMults = { "×": "cross", "·": "dot", "∘": "circ", ".*": "circ",
   "*": "multiply", "∗": "multiply", "⌧": "multiply", "modulo": "modulo" }
 
@@ -240,10 +275,15 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         oprnd.value = undefined
         oprnd.unit = null
         oprnd.dtype = 0
-      } else if (varName === "T" && nextToken(tokens, i) === "^" &&
-            stack.length > 0 && isMatrix(stack[stack.length - 1])) {
+      } else if (varName === "T" && nextToken(tokens, i) === "^" && stack.length > 0 &&
+            (isMatrix(stack[stack.length - 1]) ||
+             stack[stack.length - 1].dtype === dt.LABELEDMATRIX)) {
         i += 1
-        oprnd = Matrix.transpose(stack.pop())
+        const base = stack.pop()
+        oprnd = base.dtype === dt.LABELEDMATRIX
+          ? LabeledMatrix.transpose(base) // Swap the labels, too.
+          : Matrix.transpose(base)
+        if (oprnd.dtype === dt.ERROR) { return oprnd }
       } else if (varName === "j" && !vars.j) {
         oprnd.value = [Rnl.zero, Rnl.one];
         oprnd.unit = Object.create(null)
@@ -273,6 +313,40 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
       stack.push(Object.freeze({ value: str, unit: null, dtype: dt.RICHTEXT }))
 
     } else {
+      // Labeled matrices. See labeledMatrix.js.
+      // Transpose swaps the labels. (𝐀^T is handled where T is read, above.)
+      if (tkn === "transpose" && hasLabeledOperand(stack, 1)) {
+        const transposed = LabeledMatrix.transpose(stack.pop())
+        if (transposed.dtype === dt.ERROR) { return transposed }
+        stack.push(transposed)
+        continue
+      }
+      if (labeledNotAvailable.has(tkn)) {
+        const arity = labeledNotAvailable.get(tkn)
+        const numArgs = arity === "reducer"
+          ? Number(tokens[i + 1])
+          : arity === "accessor"
+          ? Number(tokens[i + 1]) + 1 // The indices, plus the matrix
+          : arity
+        if (hasLabeledOperand(stack, numArgs)) { return errorOprnd("LM_OP", tkn) }
+      }
+      // For an element-wise operation, unwrap each labeled operand into a plain matrix.
+      // labels is not null if the result is to be wrapped again, after the switch.
+      let labels = null
+      if (labeledOps.has(tkn)) {
+        const arity = labeledOps.get(tkn)
+        const isReducer = arity === "reducer"
+        const numArgs = isReducer ? Number(tokens[i + 1]) : arity
+        labels = LabeledMatrix.prepareOperands(stack, numArgs, !isReducer)
+        if (labels && labels.dtype === dt.ERROR) { return labels }
+        // 𝐀 × 𝐁, 𝐀 · 𝐁, and 𝐀 𝐁 look like linear algebra, which a labeled matrix is not
+        // for. A scalar coefficient, as in 1.2 𝐀, is still fine.
+        if (labels && (tkn === "×" || tkn === "·" || tkn === "⌧")
+            && isMatrix(stack[stack.length - 1]) && isMatrix(stack[stack.length - 2])) {
+          return errorOprnd("LM_MULT", tkn === "⌧" ? "a space" : tkn)
+        }
+      }
+
       switch (tkn) {
         case "true":
         case "false": {
@@ -414,9 +488,10 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           product.unit = o2.dtype === dt.DATAFRAME ? clone(o2.unit) : Object.freeze(unit)
 
           const [shape1, shape2, needsMultBreakdown] = binaryShapesOf(o1, o2)
-          const op = needsMultBreakdown ? matrixMults[tkn] : "multiply"
+          // A labeled matrix is always multiplied element-wise.
+          const op = needsMultBreakdown ? matrixMults[labels ? "∘" : tkn] : "multiply"
 
-          product.dtype = (tkn === "∘" || shape1 === "scalar" || shape1 === "map" ||
+          product.dtype = (tkn === "∘" || labels || shape1 === "scalar" || shape1 === "map" ||
             shape1 === "complex" || shape2 === "scalar" ||
             shape2 === "map" || shape2 === "complex")
               ? Operators.dtype[shape1][shape2](o1.dtype, o2.dtype, op)
@@ -482,7 +557,11 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           }
           power.unit = Object.freeze(unit)
           const [shape1, shape2, _] = binaryShapesOf(o1, o2)
-          power.value = Operators.binary[shape1][shape2]["power"](o1.value, o2.value)
+          // For a labeled matrix, 𝐀^(-1) is element-wise, not a matrix inverse.
+          const powerOp = labels && shape1 === "matrix" && shape2 === "scalar"
+            ? "elementPower"
+            : "power"
+          power.value = Operators.binary[shape1][shape2][powerOp](o1.value, o2.value)
           if (power.value.dtype) { return power.value } // Error
           power.dtype = Cpx.isComplex(power.value)
             ? dt.COMPLEX
@@ -1602,6 +1681,11 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
 
         default:
           // TODO: Write an error message
+      }
+
+      if (labels) {
+        // Restore the labels to the result of an element-wise operation.
+        stack.push(LabeledMatrix.rewrap(stack.pop(), labels))
       }
     }
   } // next i
