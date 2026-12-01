@@ -233,6 +233,7 @@ export const LabeledMatrix = Object.freeze({
   fromArgs,
   isNumeric,
   withData,
+  unwrap,
   prepareOperands,
   rewrap,
   transpose,

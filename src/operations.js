@@ -566,7 +566,7 @@ const binary = {
         return m.map(row => row.map((e, i) => Rnl.subtract(v[i], e)))
       },
       multiply(v, m) {
-        if (v.length !== m[0].length) { return errorOprnd("MIS_ELNUM") }
+        if (v.length !== m.length) { return errorOprnd("MIS_ELNUM") }
         m = m[0].map((x, i) => m.map(y => y[i])) // Transpose m
         return m.map(row => dotProduct(v, row))
       },
@@ -903,7 +903,10 @@ const binary = {
         return errorOprnd("CROSS")
       },
       multiply(x, y) {
-
+        // Matrix product
+        if (x[0].length !== y.length) { return errorOprnd("MIS_ELNUM") }
+        const yT = y[0].map((_, j) => y.map(row => row[j]))
+        return x.map(row => yT.map(column => dotProduct(row, column)))
       },
       circ(x, y) {
         // Element-wise multiplication

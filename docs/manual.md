@@ -1046,9 +1046,9 @@ Matrix Operations
     have several ways to multiply matrices. In Hurmet, you choose the type of
     multiplication by your choice of multiplication operator:
 
-    ¢` 𝐀 ∘ 𝐁 ` ↦ element-wise product, ¢` (𝐀 ∘ 𝐁)_ij = 𝐀_ij × 𝐁_ij `
+    ¢` 𝐀 ∘ 𝐁 ` or ¢` 𝐀 .* 𝐁 ` ↦ element-wise product, ¢` (𝐀 ∘ 𝐁)_ij = 𝐀_ij × 𝐁_ij `
 
-    ¢` 𝐀˽𝐁 ` or ¢` 𝐀 * 𝐁 ` ↦ [matrix product][], ¢` (𝐀 𝐁)_ij = ∑_(k = 1)^m 𝐀_i) 𝐁_kj `
+    ¢` 𝐀˽𝐁 ` or ¢` 𝐀 * 𝐁 ` ↦ [matrix product][], ¢` (𝐀 𝐁)_ij = ∑_(k = 1)^m 𝐀_ik 𝐁_kj `
 
     ¢` 𝐀 × 𝐁 ` ↦ [cross product][] of a pair of three-vectors
            = ¢` |𝐀||𝐁|sin(θ) 𝐧 `
@@ -1065,6 +1065,9 @@ Matrix Operations
     ¢` 𝐀^T ` ↦ a transposed matrix.
 
     ¢` 𝐀^(-1) ` ↦ an inverted matrix, if ¢` 𝐀 ` is square.
+
+    ¢` 𝐀^2 ` or ¢` 𝐀 .^ 2 ` ↦ element-wise power. Write ¢` 𝐀 .^ (-1) ` for element-wise
+    reciprocals.
 
     ¢` |𝐀| ` ↦ ¢` {determinant if "𝐀 is square"; magnitude otherwise} `
 
@@ -1127,11 +1130,13 @@ Labeled Matrix Operations
     matrices with different labels is an error, so rows from different connections
     can’t be mixed by accident.
 
-    Multiplication is always element-wise: ¢`𝐀 * 𝐁` and ¢`𝐀 ∘ 𝐁` multiply
-    corresponding elements. A cross product, ¢`𝐀 × 𝐁`, a dot product, ¢`𝐀 ⋅ 𝐁`, or an
-    implicit product, ¢`𝐀 𝐁`, is an error, since those suggest linear algebra. A
-    scalar coefficient, as in ¢`1.2 𝐀`, is fine. ¢`𝐀^(-1)` is element-wise, not a
-    matrix inverse.
+    ¢`𝐀 .* 𝐁` and ¢`𝐀 ∘ 𝐁` multiply corresponding elements. ¢`𝐀 * 𝐁` or ¢`𝐀 𝐁`, with a
+    matrix or vector, is a [matrix product][], as in ¢`𝐅 = 𝐊 𝐝` for a stiffness matrix
+    ¢`𝐊` and a displacement vector ¢`𝐝`. A matrix inverse, ¢`𝐊^(-1)`, also works. A
+    matrix product or inverse is a plain matrix or vector, without labels. A scalar
+    coefficient, as in ¢`1.2 𝐀`, multiplies each element and keeps the labels. A cross
+    product, ¢`𝐀 × 𝐁`, or a dot product, ¢`𝐀 ⋅ 𝐁`, is an error. Other powers are
+    element-wise, as in ¢`𝐀^2`, and ¢`𝐀 .^ (-1)` gives element-wise reciprocals.
 
     ¢`𝐀^T` or `transpose(𝐀)` swaps the rows and columns, labels included. A labeled
     matrix without row names cannot be transposed.
@@ -1917,7 +1922,8 @@ takes any of these shapes:
 | map with<br>vector values | ✓      |        |        |                   |     |                           |
 
 \* Element-wise, and only with an operand of the same size. Two labeled matrices must
-have the same labels.
+have the same labels. The exception is a matrix product, ¢`𝐀 * 𝐁` or ¢`𝐀 𝐁`, which
+returns a plain matrix or vector.
 
 Also, a unit-less number can be multiplied times a data frame that has numeric values.
 

@@ -905,7 +905,11 @@ export const parse = (
         } else {
           texStack.push({ prec: 13, pos: posOfPrevRun, ttype: tt.SUP, closeDelim: "}" })
         }
-        if (isCalc) { rpnStack.push({ prec: rpnPrecFromType[tt.SUP], symbol: "^" }) }
+        if (isCalc) {
+          // Keep .^ distinct, so that 𝐀 .^ (-1) is element-wise, not a matrix inverse.
+          const symbol = token.input === ".^" ? ".^" : "^"
+          rpnStack.push({ prec: rpnPrecFromType[tt.SUP], symbol })
+        }
         if (delims.length > 0 && str.charAt(0) === "(") {
           delims[delims.length - 1].isTall = true
         }
