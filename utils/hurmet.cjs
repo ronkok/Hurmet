@@ -6109,7 +6109,11 @@ const parse$1 = (
         } else {
           texStack.push({ prec: 13, pos: posOfPrevRun, ttype: tt.SUP, closeDelim: "}" });
         }
-        if (isCalc) { rpnStack.push({ prec: rpnPrecFromType[tt.SUP], symbol: "^" }); }
+        if (isCalc) {
+          // Keep .^ distinct, so that 𝐀 .^ (-1) is element-wise, not a matrix inverse.
+          const symbol = token.input === ".^" ? ".^" : "^";
+          rpnStack.push({ prec: rpnPrecFromType[tt.SUP], symbol });
+        }
         if (delims.length > 0 && str.charAt(0) === "(") {
           delims[delims.length - 1].isTall = true;
         }
@@ -7459,6 +7463,7 @@ const LabeledMatrix = Object.freeze({
   fromArgs,
   isNumeric,
   withData,
+  unwrap,
   prepareOperands,
   rewrap,
   transpose,
@@ -13039,7 +13044,7 @@ const binary = {
         return m.map(row => row.map((e, i) => Rnl.subtract(v[i], e)))
       },
       multiply(v, m) {
-        if (v.length !== m[0].length) { return errorOprnd("MIS_ELNUM") }
+        if (v.length !== m.length) { return errorOprnd("MIS_ELNUM") }
         m = m[0].map((x, i) => m.map(y => y[i])); // Transpose m
         return m.map(row => dotProduct$1(v, row))
       },
@@ -13376,7 +13381,10 @@ const binary = {
         return errorOprnd("CROSS")
       },
       multiply(x, y) {
-
+        // Matrix product
+        if (x[0].length !== y.length) { return errorOprnd("MIS_ELNUM") }
+        const yT = y[0].map((_, j) => y.map(row => row[j]));
+        return x.map(row => yT.map(column => dotProduct$1(row, column)))
       },
       circ(x, y) {
         // Element-wise multiplication
@@ -16770,7 +16778,7 @@ const binaryShapesOf = (o1, o2) => {
 // See labeledMatrix.js.
 const labeledOps = (() => {
   const ops = new Map();
-  const binary = ["+", ".+", "-", ".-", "×", "·", "*", "∗", "∘", "⌧", "/", "./", "//",
+  const binary = ["+", ".+", "-", ".-", "×", "·", "*", "∗", "∘", ".*", "⌧", "/", "./", "//",
     "///", "∕", "^", ".^", "modulo", "=", "==", "⩵", "<", ">", "<=", "≤", ">=", "≥",
     "≠", "!=", "and", "&&", "or", "||", "∧", "∨", "⊻", "logn", "atan2", "mod", "rem",
     "roundn", "string"];
@@ -16792,6 +16800,10 @@ const labeledOps = (() => {
 const labeledNotAvailable = new Map([["|", 1], ["‖", 1], ["!", 1], ["‼", 1], ["!!", 1],
   ["%", 1], ["not", 1], ["¬", 1], ["&", 2], ["trace", 1], ["hcat", "reducer"],
   ["vcat", "reducer"], ["[]", "accessor"]]);
+
+const isMatrixLike = oprnd => oprnd.dtype === dt.LABELEDMATRIX || isMatrix(oprnd);
+const minusOne = [BigInt(-1), BigInt(1)];
+const isMinusOne = oprnd => oprnd.dtype === dt.RATIONAL && Rnl.areEqual(oprnd.value, minusOne);
 
 const hasLabeledOperand = (stack, numArgs) => {
   for (let k = Math.max(0, stack.length - numArgs); k < stack.length; k++) {
@@ -17006,17 +17018,27 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
       // For an element-wise operation, unwrap each labeled operand into a plain matrix.
       // labels is not null if the result is to be wrapped again, after the switch.
       let labels = null;
-      if (labeledOps.has(tkn)) {
+      if (((tkn === "*" || tkn === "∗" || tkn === "⌧") && stack.length > 1
+            && isMatrixLike(stack[stack.length - 1]) && isMatrixLike(stack[stack.length - 2]))
+          || (tkn === "^" && stack.length > 1 && isMinusOne(stack[stack.length - 1])
+            && stack[stack.length - 2].dtype === dt.LABELEDMATRIX)) {
+        // A matrix product, as in 𝐊 * 𝐝 or 𝐊 𝐝, or a matrix inverse, 𝐊^(-1).
+        // Such a result is not labeled.
+        for (let k = stack.length - 2; k < stack.length; k++) {
+          if (stack[k].dtype === dt.LABELEDMATRIX) {
+            stack[k] = LabeledMatrix.unwrap(stack[k]);
+          }
+        }
+      } else if (labeledOps.has(tkn)) {
         const arity = labeledOps.get(tkn);
         const isReducer = arity === "reducer";
         const numArgs = isReducer ? Number(tokens[i + 1]) : arity;
         labels = LabeledMatrix.prepareOperands(stack, numArgs, !isReducer);
         if (labels && labels.dtype === dt.ERROR) { return labels }
-        // 𝐀 × 𝐁, 𝐀 · 𝐁, and 𝐀 𝐁 look like linear algebra, which a labeled matrix is not
-        // for. A scalar coefficient, as in 1.2 𝐀, is still fine.
-        if (labels && (tkn === "×" || tkn === "·" || tkn === "⌧")
+        // A cross product, 𝐀 × 𝐁, or a dot product, 𝐀 · 𝐁, is not available.
+        if (labels && (tkn === "×" || tkn === "·")
             && isMatrix(stack[stack.length - 1]) && isMatrix(stack[stack.length - 2])) {
-          return errorOprnd("LM_MULT", tkn === "⌧" ? "a space" : tkn)
+          return errorOprnd("LM_MULT", tkn)
         }
       }
 
@@ -17130,6 +17152,7 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         case "*":
         case "∗":
         case "∘":
+        case ".*":
         case "⌧": {
           const oprnd2 = stack.pop();
           const o2 = oprnd2.dtype === dt.DATAFRAME ? clone(oprnd2) : oprnd2;
@@ -17161,10 +17184,10 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           product.unit = o2.dtype === dt.DATAFRAME ? clone(o2.unit) : Object.freeze(unit);
 
           const [shape1, shape2, needsMultBreakdown] = binaryShapesOf(o1, o2);
-          // A labeled matrix is always multiplied element-wise.
-          const op = needsMultBreakdown ? matrixMults[labels ? "∘" : tkn] : "multiply";
+          const op = needsMultBreakdown ? matrixMults[tkn] : "multiply";
 
-          product.dtype = (tkn === "∘" || labels || shape1 === "scalar" || shape1 === "map" ||
+          product.dtype = (tkn === "∘" || tkn === ".*" || labels || shape1 === "scalar" ||
+            shape1 === "map" ||
             shape1 === "complex" || shape2 === "scalar" ||
             shape2 === "map" || shape2 === "complex")
               ? Operators.dtype[shape1][shape2](o1.dtype, o2.dtype, op)
@@ -17230,8 +17253,10 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           }
           power.unit = Object.freeze(unit);
           const [shape1, shape2] = binaryShapesOf(o1, o2);
-          // For a labeled matrix, 𝐀^(-1) is element-wise, not a matrix inverse.
-          const powerOp = labels && shape1 === "matrix" && shape2 === "scalar"
+          // 𝐀 .^ x is element-wise. So is 𝐀^x for a labeled matrix, except 𝐀^(-1), which
+          // is unwrapped before it gets here and is a matrix inverse.
+          const isElementWise = tkn === ".^" || labels;
+          const powerOp = isElementWise && shape1 === "matrix" && shape2 === "scalar"
             ? "elementPower"
             : "power";
           power.value = Operators.binary[shape1][shape2][powerOp](o1.value, o2.value);
