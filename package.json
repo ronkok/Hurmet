@@ -49,7 +49,7 @@
     "eslint": "10.11.0",
     "globals": "17.12.0",
     "rollup": "4.63.5",
-    "terser": "5.51.2"
+    "terser": "5.51.3"
   },
   "scripts": {
     "hurmet": "rollup --config utils/rollup.hurmet.config.js",
