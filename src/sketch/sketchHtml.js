@@ -334,6 +334,18 @@ export const sketchCss = `
   color: #0078d7;
 }
 
+/* Save is disabled when the document has no file to save to. */
+.menu-btn:disabled {
+  color: #aaa;
+  background: none;
+  cursor: default;
+}
+
+/* The Sketch menu heading blinks during a save, so the author sees it happen. */
+.menu-heading.saving {
+  background: #cde6ff;
+}
+
 /* Overlay menu-dialogs above the UI, without displacing layout */
 .menu-dialog {
   display: none; /* Hidden by default */
@@ -1052,8 +1064,9 @@ export const sketchHtml = `
             <button class="menu-btn" data-menu="properties">Sketch Properties…</button>
             <button class="menu-btn" data-menu="shape">Shape Library…</button>
             <button class="menu-btn" data-menu="editSource">Edit source</button>
+            <button class="menu-btn keyed" data-menu="save" title="Save the Hurmet document, with this sketch as it is now, to its file. Sketch stays open.">Save<span class="shortcut">Ctrl S</span></button>
             <button class="menu-btn" data-menu="close" title="Close Sketch and write the sketch into the Hurmet document.">Close</button>
-            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened.">Cancel</button>
+            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened or was last saved.">Cancel</button>
           </div>
           <div id="shape-library-dialog" class="menu-dialog">
             <div class="shape-library-heading">Recent</div>

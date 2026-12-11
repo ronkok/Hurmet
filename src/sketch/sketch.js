@@ -834,6 +834,10 @@ function init(sketch) {
 // Hurmet opens Sketch as a modal dialog. See SketchView in ../nodeviews.js.
 let dialog = null
 let closeCallback = null // Given the sketch's source on Close.
+let saveCallback = null  // Saves the Hurmet document with the sketch's source. Null if Save is disabled.
+// The source written by the latest Save, or null if there was none since the sketch opened.
+// Cancel restores it, so that the document matches its file.
+let savedSource = null
 
 // Cancel any operation in progress and clear the selection and the input box.
 const settle = () => {
@@ -863,24 +867,44 @@ const loadSource = source => {
   rebuildIntersectPoints(dwg)
 }
 
-// Close the dialog. With `keep` (the Close button), pass the sketch's source to the
-// callback, with `frame` and `scene` fitted to the drawing. An empty sketch gives "".
-// Without it (the Cancel button), the changes are discarded and the callback gets null.
-const closeSketch = keep => {
-  settle()
-  let source = null
-  if (keep) {
-    source = ""
-    // computeFrame measures the rendered drawing, so it runs before the dialog closes.
-    const frame = utils.computeFrame(appState, domRefs)
-    if (frame) {
-      source = stringify({ ...appState, ...sceneHeaderOf(appState), ...frame }, dwg)
-    }
-  }
+// The sketch's source, with `frame` and `scene` fitted to the drawing. An empty sketch gives "".
+// computeFrame measures the rendered drawing, so this runs while the dialog is open.
+const currentSource = () => {
+  const frame = utils.computeFrame(appState, domRefs)
+  return frame
+    ? stringify({ ...appState, ...sceneHeaderOf(appState), ...frame }, dwg)
+    : ""
+}
+
+// Take the callback for the end of this Sketch session, so that it runs only once.
+const takeCloseCallback = () => {
   const callback = closeCallback
   closeCallback = null
+  saveCallback = null
+  return callback
+}
+
+// Close the dialog. With `keep` (the Close button), pass the sketch's source to the callback.
+// Without it (the Cancel button), the changes are discarded. The callback gets the source
+// from the latest Save, if any, or else null.
+const closeSketch = keep => {
+  settle()
+  const source = keep ? currentSource() : savedSource
+  const callback = takeCloseCallback()
   dialog.close()
   if (callback) { callback(source) }
+}
+
+// Save the Hurmet document, with the sketch as it is now, to the document's file.
+// Sketch stays open. The Sketch menu heading blinks, as Hurmet's Save button does.
+const saveSketch = () => {
+  if (!saveCallback) { return }
+  settle()
+  savedSource = currentSource()
+  saveCallback(savedSource)
+  const heading = dialog.querySelector('#main-menu .menu-heading')
+  heading.classList.add('saving')
+  setTimeout(() => heading.classList.remove('saving'), 500)
 }
 
 const createDialog = () => {
@@ -894,6 +918,13 @@ const createDialog = () => {
   // Esc is the Select tool's key, so it must not close the dialog.
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault() }
+    // Ctrl-S saves, as in Hurmet. Stop it here: S is also the Select tool's key, and the
+    // browser would offer to save the web page. When Save is disabled, Ctrl-S does nothing.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      event.stopPropagation()
+      saveSketch()
+    }
   })
   dialog.addEventListener('cancel', event => event.preventDefault())
   // If the browser closes the dialog anyway, treat it as Cancel.
@@ -901,19 +932,21 @@ const createDialog = () => {
   // since. Its callback then belongs to the new session.
   dialog.addEventListener('close', () => {
     if (dialog.open) { return }
-    const callback = closeCallback
-    closeCallback = null
-    if (callback) { callback(null) }
+    const callback = takeCloseCallback()
+    if (callback) { callback(savedSource) }
   })
   const mainMenuButton = name => dialog.querySelector(`#main-menu .menu-btn[data-menu="${name}"]`)
   mainMenuButton('close').addEventListener('click', () => closeSketch(true))
   mainMenuButton('cancel').addEventListener('click', () => closeSketch(false))
+  mainMenuButton('save').addEventListener('click', saveSketch)
 }
 
 // Open the Sketch dialog on the drawing written in `source` ("" for a new sketch).
 // On Close, `callback` gets the new source, or "" if the sketch is empty.
-// On Cancel, it gets null.
-const openSketch = (source, callback) => {
+// On Cancel, it gets null, or the source from the latest Save.
+// `save`, if given, is called with the sketch's source by the Save button and Ctrl-S.
+// It saves the Hurmet document. Without it, Save is disabled.
+const openSketch = (source, callback, save = null) => {
   const isFirstOpen = !dialog
   if (isFirstOpen) { createDialog() }
   dialog.showModal() // Before init, so that the canvas has a size.
@@ -926,6 +959,9 @@ const openSketch = (source, callback) => {
     return
   }
   closeCallback = callback
+  saveCallback = save
+  savedSource = null
+  dialog.querySelector('#main-menu .menu-btn[data-menu="save"]').disabled = !save
 }
 
 export { init, openSketch }
