@@ -38,6 +38,11 @@ const anchorPoint = element => {
   return element.firstPoint
 }
 
+// The Move and Duplicate tools draw no temp element; their first click is the
+// start point that moveTool.js keeps in appState._moveState.
+const currentAnchor = (appState, dwg) =>
+  anchorPoint(getTemp(dwg)) || appState._moveState?.startPoint || null
+
 // Elements eligible to participate in 'intersection' snap. A freehand stroke
 // approximates its curve with dozens/hundreds of tiny line segments (see the
 // 'path' case in addSnapPoints below), and text's segments are just its
@@ -263,7 +268,7 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'perpendicular': {
       // Find the nearest line segment to the current modelPoint, within 10 pixels.
       // Snap to a point perpendicular to the extension of that line segment.
-      const firstPoint = anchorPoint(getTemp(dwg))
+      const firstPoint = currentAnchor(appState, dwg)
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces)
       // Find the nearest point and the segment it lies on
@@ -317,7 +322,7 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
     }
     case 'tangent': {
       // Snap to a point on a circle or ellipse that is tangent to the line from firstPoint to modelPoint
-      const firstPoint = anchorPoint(getTemp(dwg))
+      const firstPoint = currentAnchor(appState, dwg)
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces)
       // Find the nearest circle or ellipse to the current modelPoint
@@ -429,12 +434,12 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'unlock':
       break
     case 'x': {
-      const anchor = anchorPoint(getTemp(dwg))
+      const anchor = currentAnchor(appState, dwg)
       if (anchor) { modelPoint.y = anchor.y }
       break
     }
     case 'y': {
-      const anchor = anchorPoint(getTemp(dwg))
+      const anchor = currentAnchor(appState, dwg)
       if (anchor) { modelPoint.x = anchor.x }
       break
     }
