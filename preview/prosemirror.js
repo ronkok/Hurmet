@@ -57949,6 +57949,11 @@ const anchorPoint = element => {
   return element.firstPoint
 };
 
+// The Move and Duplicate tools draw no temp element; their first click is the
+// start point that moveTool.js keeps in appState._moveState.
+const currentAnchor = (appState, dwg) =>
+  anchorPoint(getTemp(dwg)) || appState._moveState?.startPoint || null;
+
 // Elements eligible to participate in 'intersection' snap. A freehand stroke
 // approximates its curve with dozens/hundreds of tiny line segments (see the
 // 'path' case in addSnapPoints below), and text's segments are just its
@@ -58173,7 +58178,7 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'perpendicular': {
       // Find the nearest line segment to the current modelPoint, within 10 pixels.
       // Snap to a point perpendicular to the extension of that line segment.
-      const firstPoint = anchorPoint(getTemp(dwg));
+      const firstPoint = currentAnchor(appState, dwg);
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces);
       // Find the nearest point and the segment it lies on
@@ -58227,7 +58232,7 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
     }
     case 'tangent': {
       // Snap to a point on a circle or ellipse that is tangent to the line from firstPoint to modelPoint
-      const firstPoint = anchorPoint(getTemp(dwg));
+      const firstPoint = currentAnchor(appState, dwg);
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces);
       // Find the nearest circle or ellipse to the current modelPoint
@@ -58339,12 +58344,12 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'unlock':
       break
     case 'x': {
-      const anchor = anchorPoint(getTemp(dwg));
+      const anchor = currentAnchor(appState, dwg);
       if (anchor) { modelPoint.y = anchor.y; }
       break
     }
     case 'y': {
-      const anchor = anchorPoint(getTemp(dwg));
+      const anchor = currentAnchor(appState, dwg);
       if (anchor) { modelPoint.x = anchor.x; }
       break
     }
@@ -70127,6 +70132,18 @@ const sketchCss = `
   color: #0078d7;
 }
 
+/* Save is disabled when the document has no file to save to. */
+.menu-btn:disabled {
+  color: #aaa;
+  background: none;
+  cursor: default;
+}
+
+/* The Sketch menu heading blinks during a save, so the author sees it happen. */
+.menu-heading.saving {
+  background: #cde6ff;
+}
+
 /* Overlay menu-dialogs above the UI, without displacing layout */
 .menu-dialog {
   display: none; /* Hidden by default */
@@ -70845,8 +70862,9 @@ const sketchHtml = `
             <button class="menu-btn" data-menu="properties">Sketch Properties…</button>
             <button class="menu-btn" data-menu="shape">Shape Library…</button>
             <button class="menu-btn" data-menu="editSource">Edit source</button>
+            <button class="menu-btn keyed" data-menu="save" title="Save the Hurmet document, with this sketch as it is now, to its file. Sketch stays open.">Save<span class="shortcut">Ctrl S</span></button>
             <button class="menu-btn" data-menu="close" title="Close Sketch and write the sketch into the Hurmet document.">Close</button>
-            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened.">Cancel</button>
+            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened or was last saved.">Cancel</button>
           </div>
           <div id="shape-library-dialog" class="menu-dialog">
             <div class="shape-library-heading">Recent</div>
@@ -72135,6 +72153,10 @@ function init(sketch) {
 // Hurmet opens Sketch as a modal dialog. See SketchView in ../nodeviews.js.
 let dialog = null;
 let closeCallback = null; // Given the sketch's source on Close.
+let saveCallback = null;  // Saves the Hurmet document with the sketch's source. Null if Save is disabled.
+// The source written by the latest Save, or null if there was none since the sketch opened.
+// Cancel restores it, so that the document matches its file.
+let savedSource = null;
 
 // Cancel any operation in progress and clear the selection and the input box.
 const settle = () => {
@@ -72164,24 +72186,44 @@ const loadSource = source => {
   rebuildIntersectPoints(dwg);
 };
 
-// Close the dialog. With `keep` (the Close button), pass the sketch's source to the
-// callback, with `frame` and `scene` fitted to the drawing. An empty sketch gives "".
-// Without it (the Cancel button), the changes are discarded and the callback gets null.
-const closeSketch = keep => {
-  settle();
-  let source = null;
-  if (keep) {
-    source = "";
-    // computeFrame measures the rendered drawing, so it runs before the dialog closes.
-    const frame = utils.computeFrame(appState, domRefs$1);
-    if (frame) {
-      source = stringify({ ...appState, ...sceneHeaderOf(appState), ...frame }, dwg);
-    }
-  }
+// The sketch's source, with `frame` and `scene` fitted to the drawing. An empty sketch gives "".
+// computeFrame measures the rendered drawing, so this runs while the dialog is open.
+const currentSource = () => {
+  const frame = utils.computeFrame(appState, domRefs$1);
+  return frame
+    ? stringify({ ...appState, ...sceneHeaderOf(appState), ...frame }, dwg)
+    : ""
+};
+
+// Take the callback for the end of this Sketch session, so that it runs only once.
+const takeCloseCallback = () => {
   const callback = closeCallback;
   closeCallback = null;
+  saveCallback = null;
+  return callback
+};
+
+// Close the dialog. With `keep` (the Close button), pass the sketch's source to the callback.
+// Without it (the Cancel button), the changes are discarded. The callback gets the source
+// from the latest Save, if any, or else null.
+const closeSketch = keep => {
+  settle();
+  const source = keep ? currentSource() : savedSource;
+  const callback = takeCloseCallback();
   dialog.close();
   if (callback) { callback(source); }
+};
+
+// Save the Hurmet document, with the sketch as it is now, to the document's file.
+// Sketch stays open. The Sketch menu heading blinks, as Hurmet's Save button does.
+const saveSketch = () => {
+  if (!saveCallback) { return }
+  settle();
+  savedSource = currentSource();
+  saveCallback(savedSource);
+  const heading = dialog.querySelector('#main-menu .menu-heading');
+  heading.classList.add('saving');
+  setTimeout(() => heading.classList.remove('saving'), 500);
 };
 
 const createDialog = () => {
@@ -72195,6 +72237,13 @@ const createDialog = () => {
   // Esc is the Select tool's key, so it must not close the dialog.
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); }
+    // Ctrl-S saves, as in Hurmet. Stop it here: S is also the Select tool's key, and the
+    // browser would offer to save the web page. When Save is disabled, Ctrl-S does nothing.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      event.stopPropagation();
+      saveSketch();
+    }
   });
   dialog.addEventListener('cancel', event => event.preventDefault());
   // If the browser closes the dialog anyway, treat it as Cancel.
@@ -72202,19 +72251,21 @@ const createDialog = () => {
   // since. Its callback then belongs to the new session.
   dialog.addEventListener('close', () => {
     if (dialog.open) { return }
-    const callback = closeCallback;
-    closeCallback = null;
-    if (callback) { callback(null); }
+    const callback = takeCloseCallback();
+    if (callback) { callback(savedSource); }
   });
   const mainMenuButton = name => dialog.querySelector(`#main-menu .menu-btn[data-menu="${name}"]`);
   mainMenuButton('close').addEventListener('click', () => closeSketch(true));
   mainMenuButton('cancel').addEventListener('click', () => closeSketch(false));
+  mainMenuButton('save').addEventListener('click', saveSketch);
 };
 
 // Open the Sketch dialog on the drawing written in `source` ("" for a new sketch).
 // On Close, `callback` gets the new source, or "" if the sketch is empty.
-// On Cancel, it gets null.
-const openSketch = (source, callback) => {
+// On Cancel, it gets null, or the source from the latest Save.
+// `save`, if given, is called with the sketch's source by the Save button and Ctrl-S.
+// It saves the Hurmet document. Without it, Save is disabled.
+const openSketch = (source, callback, save = null) => {
   const isFirstOpen = !dialog;
   if (isFirstOpen) { createDialog(); }
   dialog.showModal(); // Before init, so that the canvas has a size.
@@ -72227,6 +72278,9 @@ const openSketch = (source, callback) => {
     return
   }
   closeCallback = callback;
+  saveCallback = save;
+  savedSource = null;
+  dialog.querySelector('#main-menu .menu-btn[data-menu="save"]').disabled = !save;
 };
 
 // Write the result of the Sketch dialog into the document.
@@ -74795,6 +74849,27 @@ ${savedPathData.body}`;
   }
 }
 
+// For the Save button in the Sketch dialog. Return a function that saves the document
+// with a sketch's new source in it, or null if the document has no file to re-save to.
+// `getTarget` returns the { node, pos } of the sketch being edited, or {} for a new sketch.
+// The open document is not changed. The sketch goes into it when Sketch closes.
+// placeSketch dispatches to a stand-in view, which just collects the new state.
+function sketchSaver(view, getTarget = () => ({})) {
+  const attrs = view.state.doc.attrs;
+  if (!(window.showOpenFilePicker && attrs.saveIsValid && attrs.fileHandle)) { return null }
+  return source => {
+    const { node = null, pos = null } = getTarget();
+    if (node && pos == null) { return } // The sketch is no longer in the document.
+    const standIn = {
+      state: view.state,
+      dispatch(tr) { this.state = this.state.apply(tr); },
+      focus() {}
+    };
+    placeSketch(standIn, source, node, pos);
+    saveFileAsMarkdown(standIn.state, standIn);
+  }
+}
+
 function saveFile() {
   return new MenuItem({
     title: window.showOpenFilePicker
@@ -75096,7 +75171,7 @@ function insertSketch(nodeType) {
     enable(state) { return canInsert(state, nodeType) },
     run(state, _, view) {
       // Cancel, or an empty sketch, inserts nothing.
-      openSketch("", source => placeSketch(view, source));
+      openSketch("", source => placeSketch(view, source), sketchSaver(view));
     }
   })
 }
@@ -77987,7 +78062,7 @@ class SketchView {
       const pos = this.getPos();
       if (pos == null) { return }
       placeSketch(this.outerView, source, this.node, pos);
-    });
+    }, sketchSaver(this.outerView, () => ({ node: this.node, pos: this.getPos() })));
   }
 
   deselectNode() {
