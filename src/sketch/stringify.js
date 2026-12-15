@@ -40,6 +40,17 @@ const isArrowPath = el => el.tag === 'path' && !el.attrs['data-freehand'] &&
 const isDot = el => el.tag === 'circle' && el.attrs['data-dot'] !== undefined &&
   Math.abs(el.attrs.r - Number(el.attrs['data-dot'])) <= 1e-9 * Math.abs(el.attrs.r)
 
+// The strokewidth statement, if any, that a stroked element needs. elementObject.js
+// omits the stroke-width attribute at the default width of 1, so a missing
+// attribute means 1, not "same as before". A width of 0 must be written too.
+const strokewidthStatement = (el, dwgState) => {
+  if (el.attrs.stroke === undefined) { return '' } // e.g. text, which has no stroke
+  const width = el.attrs['stroke-width'] === undefined ? 1 : parseFloat(el.attrs['stroke-width'])
+  if (width === dwgState.strokewidth) { return '' }
+  dwgState.strokewidth = width
+  return `strokewidth ${width}\n`
+}
+
 // The style statements (stroke, fill, fontsize, …) that el needs and dwgState
 // doesn't yet have. Updates dwgState to match.
 const styleStatements = (el, dwgState) => {
@@ -48,10 +59,7 @@ const styleStatements = (el, dwgState) => {
     output += `stroke ${quote(el.attrs.stroke)}\n`
     dwgState.stroke = el.attrs.stroke
   }
-  if (el.attrs['stroke-width'] && parseFloat(el.attrs['stroke-width']) !== dwgState.strokewidth) {
-    output += `strokewidth ${el.attrs['stroke-width']}\n`
-    dwgState.strokewidth = parseFloat(el.attrs['stroke-width'])
-  }
+  output += strokewidthStatement(el, dwgState)
   if (el.attrs['stroke-dasharray'] && linetypeByDash[el.attrs['stroke-dasharray']] !== dwgState.linetype) {
     output += `linetype ${quote(linetypeByDash[el.attrs['stroke-dasharray']])}\n`
     dwgState.linetype = linetypeByDash[el.attrs['stroke-dasharray']]
@@ -213,10 +221,7 @@ const stringifyArrow = ([arrow, textElement], dwgState) => {
     output += `stroke ${quote(arrow.attrs.stroke)}\n`
     dwgState.stroke = arrow.attrs.stroke
   }
-  if (arrow.attrs['stroke-width'] && parseFloat(arrow.attrs['stroke-width']) !== dwgState.strokewidth) {
-    output += `strokewidth ${arrow.attrs['stroke-width']}\n`
-    dwgState.strokewidth = parseFloat(arrow.attrs['stroke-width'])
-  }
+  output += strokewidthStatement(arrow, dwgState)
   // Now write the arrow geometry.
   output += "arrow ("
   arrow.points.forEach((step, index) => {
