@@ -27117,8 +27117,8 @@ const endDirection = (p, q, r) => {
 
 
 // A text position, as in Sketch: e.g., "above", "belowright", "leaderleft".
-// The default is "middle".
-const textPositionRegEx$2 = /^(?:above|leader|middle|below)?(?:left|right)?$/;
+// The default is "middle". "vertical" is "middle" text turned 90° CCW.
+const textPositionRegEx$2 = /^(?:vertical|(?:above|leader|middle|below)?(?:left|right)?)$/;
 
 // In a string, scanFunction in module.js writes a line break as ␤ (U+2424).
 const lineBreakInString$1 = /␤/g;
@@ -27134,6 +27134,8 @@ const textLocal = (svg, p, str, pos, style = {}) => {
   const lines = str.replace(lineBreakInString$1, "\n").split("\n");
   const numLines = lines.length;
   let [x, y] = toPx(attrs, p[0], p[1]);
+  // Vertical text turns 90° CCW about p. In px, the y-axis points down, so CCW is negative.
+  const transform = position === "vertical" ? `rotate(-90, ${x}, ${y})` : null;
   // Each line's y is at the line's middle (dominant-baseline="middle").
   if (position.includes("above")) {
     y -= fontsize * (1.2 * (numLines - 1) + 0.7);
@@ -27160,6 +27162,7 @@ const textLocal = (svg, p, str, pos, style = {}) => {
   textNode.attrs.fill = fontcolor;
   textNode.attrs["text-anchor"] = textanchor;
   textNode.attrs["dominant-baseline"] = "middle";
+  if (transform) { textNode.attrs.transform = transform; }
 
   // Each line is a series of <tspan> nodes, one per Markdown mark node. Each line's
   // first tspan returns to x and moves down 1.2 em. A blank line has no tspan, so its
@@ -27473,8 +27476,13 @@ const elementPoints = el => {
       const halfH = Math.hypot(m[1] * rx, m[3] * ry);
       return [[cx - halfW, cy - halfH], [cx + halfW, cy + halfH]]
     }
-    case "text":
-      return textBox(el) || []
+    case "text": {
+      // A box's corners, mapped through the text's transform (vertical text).
+      const box = textBox(el);
+      if (!box) { return [] }
+      const [[x0, y0], [x1, y1]] = box;
+      return [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(p => applyMatrix(m, p))
+    }
     default:
       return []
   }
@@ -38338,7 +38346,6 @@ class Settings {
       : [Infinity, Infinity]
     );
     this.maxExpand = Math.max(0, deflt(options, "maxExpand", 1000)); // number
-    this.wrapDelimiterPairs = true; // boolean
   }
 
   /**
@@ -38889,7 +38896,7 @@ const estimatedWidth = node => {
   } else if (node.body) {
     width += estimatedWidth(node.body);
   } else if (node.type === "supsub") {
-    width += estimatedWidth(node.base);
+    if (node.base) { width += estimatedWidth(node.base); }
     if (node.sub) { width += 0.7 * estimatedWidth(node.sub); }
     if (node.sup) { width += 0.7 * estimatedWidth(node.sup); }
   } else if (node.type === "mathord" || node.type === "textord") {
@@ -40394,6 +40401,7 @@ const isComma = (expression, i) => {
   const followingNode = expression[i + 1];
   return (node.type === "atom" && node.text === ",") &&
     // Don't consolidate if there is a space after the comma.
+    // (In strict mode, the caller never consolidates a bare comma. TeX compatibility.)
     node.loc && followingNode.loc && node.loc.end === followingNode.loc.start
 };
 
@@ -40447,7 +40455,8 @@ const buildExpression = function(expression, style, semisimple = false) {
       // Concatenate <mn>...</mn> followed by <mi>.</mi>
       lastGroup.children.push(...group.children);
       continue
-    } else if (lastGroup && lastGroup.type === "mn" && i < groupArray.length - 1 &&
+    } else if (!style.strict && lastGroup && lastGroup.type === "mn" &&
+      i < groupArray.length - 1 &&
       groupArray[i + 1].type === "mn" && isComma(expression, i)) {
       lastGroup.children.push(...group.children);
       continue
@@ -41479,6 +41488,49 @@ const phantom = (body, type) => {
   }
 };
 
+const arrayNode = (body, numCols, arraycolsep) => {
+  return {
+    type: "array",
+    mode: "math",
+    body,
+    cols: new Array(numCols).fill({ type: "align", align: "c" }),
+    rowGaps: new Array(body.length - 1).fill(null),
+    hLinesBeforeRow: new Array(body.length + 1).fill().map(() => []),
+    envClasses: [],
+    scriptLevel: "text",
+    arraystretch: 1,
+    labels: new Array(body.length).fill(""),
+    arraycolsep
+  }
+};
+
+// The MathML equivalent of TeX \overset.
+// It keeps the base aligned with the math centerline.
+const overset = (baseBody, sup) => {
+  return {
+    type: "supsub",
+    mode: "math",
+    stack: true,
+    base: {
+      type: "op",   // The base of a TeX \overset
+      mode: "math",
+      limits: true,
+      alwaysHandleSupSub: true,
+      parentIsSupSub: true,
+      symbol: false,
+      suppressBaseShift: true,
+      body: baseBody
+    },
+    sup: {
+      type: "styling",
+      mode: "math",
+      scriptLevel: "text", // Must set this explicitly.
+      body: [sup]          // Default level is "script".
+    },
+    sub: null
+  }
+};
+
 /*
  * A helper for \bordermatrix.
  * parseArray() has parsed the tokens as if the environment
@@ -41496,11 +41548,15 @@ const phantom = (body, type) => {
  * elements shifted out of the matrix. The left {matrix} also
  * contains \vphantom copies of the other {pmatrix} elements.
  * As before, this ensures consistent row heights of left and main.
+ *
+ * If the top left cell has content, the left {matrix} becomes the base
+ * of a second <mover>, whose top section holds the top left cell.
  */
 
 const bordermatrixParseTree = (matrix, delimiters) => {
   const body = matrix.body;
-  body[0].shift(); // dispose of top left cell
+  const topLeft = body[0].shift(); // TeX places this cell left of the headings.
+  const hasTopLeft = Boolean(topLeft && topLeft.body && topLeft.body.length > 0);
 
   // Create an array for the left column
   const leftColumnBody = new Array(body.length - 1).fill().map(() => []);
@@ -41520,6 +41576,26 @@ const bordermatrixParseTree = (matrix, delimiters) => {
   for (let j = 0; j < body[0].length; j++) {
     topRowBody[0].push(body[0][j]);
   }
+
+  // Create a top section for the left column. It holds the top left cell
+  // plus a \vphantom of the headings, to match the heading row height.
+  // Its \hphantom rows match the row count of the right top section and
+  // make it at least as wide as the left column.
+  const leftTopBody = new Array(body.length).fill().map(() => []);
+  if (hasTopLeft) {
+    leftTopBody[0].push(topLeft);
+    leftTopBody[0].push(phantom(topRowBody[0].slice(), "vphantom"));
+    for (let i = 1; i < body.length; i++) {
+      const label = leftColumnBody[i - 1][0];
+      leftTopBody[i].push(phantom(label ? label.body : [], "hphantom"));
+      leftTopBody[i].push(phantom([], "hphantom"));
+    }
+    if (topRowBody[0].length > 0) {
+      // Make the heading row at least as tall as the top left cell.
+      topRowBody[0][0] = ordGroup([topRowBody[0][0], phantom([topLeft], "vphantom")]);
+    }
+  }
+
   // Copy the rest of the pmatrix, but squashed via \hphantom
   for (let i = 1; i < body.length; i++) {
     for (let j = 0; j < body[0].length; j++) {
@@ -41534,40 +41610,8 @@ const bordermatrixParseTree = (matrix, delimiters) => {
 
   // Now wrap the arrays in the proper parse nodes.
 
-  const leftColumn = {
-    type: "array",
-    mode: "math",
-    body: leftColumnBody,
-    cols: [{ type: "align", align: "c" }],
-    rowGaps: new Array(leftColumnBody.length - 1).fill(null),
-    hLinesBeforeRow: new Array(leftColumnBody.length + 1).fill().map(() => []),
-    envClasses: [],
-    scriptLevel: "text",
-    arraystretch: 1,
-    labels: new Array(leftColumnBody.length).fill(""),
-    arraycolsep: { "number": 0.04, unit: "em" }
-  };
-
-  const topRow = {
-    type: "array",
-    mode: "math",
-    body: topRowBody,
-    cols: new Array(topRowBody.length).fill({ type: "align", align: "c" }),
-    rowGaps: new Array(topRowBody.length - 1).fill(null),
-    hLinesBeforeRow: new Array(topRowBody.length + 1).fill().map(() => []),
-    envClasses: [],
-    scriptLevel: "text",
-    arraystretch: 1,
-    labels: new Array(topRowBody.length).fill(""),
-    arraycolsep: null
-  };
-
-  const topWrapper = {
-    type: "styling",
-    mode: "math",
-    scriptLevel: "text", // Must set this explicitly.
-    body: [topRow]       // Default level is "script".
-  };
+  const leftColumn = arrayNode(leftColumnBody, 1, { "number": 0.04, unit: "em" });
+  const topRow = arrayNode(topRowBody, topRowBody.length, null);
 
   const container = {
     type: "leftright",
@@ -41578,27 +41622,23 @@ const bordermatrixParseTree = (matrix, delimiters) => {
     rightColor: undefined
   };
 
-  const base = {
-    type: "op",   // The base of a TeX \overset
-    mode: "math",
-    limits: true,
-    alwaysHandleSupSub: true,
-    parentIsSupSub: true,
-    symbol: false,
-    suppressBaseShift: true,
-    body: [container]
-  };
+  const mover = overset([container], topRow);
 
-  const mover = {
-    type: "supsub",  // We're using the MathML equivalent
-    mode: "math",    // of TeX \overset.
-    stack: true,
-    base: base,      // That keeps the {pmatrix} aligned with
-    sup: topWrapper, // the math centerline.
-    sub: null
-  };
+  if (!hasTopLeft) {
+    return ordGroup([leftColumn, mover])
+  }
 
-  return ordGroup([leftColumn, mover])
+  // Stack the top left cell over the left column, the same way the headings
+  // are stacked over the {pmatrix}. The base includes a \vphantom of the
+  // delimited {pmatrix}, so both stacks have the same base height and thus
+  // the same gap between base and top section.
+  // Keep the base body to a single node. Otherwise supsub.js builds the
+  // base as an <mo>, and an HTML parser turns the <mo>'s children into HTML.
+  const leftTop = arrayNode(leftTopBody, 1, { "number": 0.04, unit: "em" });
+  const leftBase = ordGroup([leftColumn, phantom([container], "vphantom")]);
+  const leftMover = overset([leftBase], leftTop);
+
+  return ordGroup([leftMover, mover])
 };
 
 /**
@@ -42282,7 +42322,7 @@ defineMacro("\\odv@next", "\\frac{\\mathrm{d}}{\\mathrm{d}#2}#1");
 defineMacro("\\pdv", "\\@ifstar\\pdv@next\\pdv@numerator");
 
 const pdvHelper = args => {
-  const numerator = args[0][0].text;
+  const numerator = stringFromArg(args[0]);
   const denoms = stringFromArg(args[1]).split(",");
   const power = String(denoms.length);
   const numOp = power === "1" ? "\\partial" : `\\partial^${power}`;
@@ -44143,6 +44183,7 @@ defineMacro("\\weierp", "\\wp");
  *  This file has been revised from the original in the following ways:
  *  1. The interface is changed so that it can be called from Temml, not MathJax.
  *  2. \Re and \Im are not used, to avoid conflict with existing LaTeX letters.
+ *  3. \pdv is not included, to avoid conflict with \pdv from the LaTeX derivative package.
  *
  *  This revision of the file is released under the MIT license.
  *  https://mit-license.org/
@@ -45967,7 +46008,66 @@ const leftToRight = {
 };
 
 const leftDelimiterNames = new Set(Object.keys(leftToRight));
-new Set(Object.values(leftToRight));
+const rightDelimiterNames = new Set(Object.values(leftToRight));
+
+// If a node can be one end of a delimiter pair, return its text, its size (if any),
+// and whether it can open or close a pair. Otherwise, return null.
+const delimiterEnd = node => {
+  if (!node) { return null }
+  if (node.type === "atom" && (node.family === "open" || node.family === "close")) {
+    return {
+      text: node.text,
+      open: node.family === "open" && leftDelimiterNames.has(node.text),
+      close: node.family === "close"
+    }
+  }
+  if (node.type === "delimsizing" && node.mclass !== "mrel") {
+    // E.g. \big(. \bigl can only open, \bigr can only close, and \big can do either.
+    return {
+      text: node.delim,
+      size: node.size,
+      open: node.mclass !== "mclose" && leftDelimiterNames.has(node.delim),
+      close: node.mclass !== "mopen" && rightDelimiterNames.has(node.delim)
+    }
+  }
+  return null
+};
+
+// Group delimiters only after parsing has determined the scope of TeX commands
+// such as \over and \bf. Ordinary parentheses do not begin or end a TeX group.
+function groupDelimiterPairs(body) {
+  if (body.length < 2) { return body }
+
+  const grouped = [];
+  const openings = [];
+  for (const node of body) {
+    // A closing delimiter may carry a script, e.g. f(x)^2
+    const symbol = node.type === "supsub" ? node.base : node;
+    const end = delimiterEnd(symbol);
+    const top = openings[openings.length - 1];
+    if (end && end.close && top && leftToRight[top.text] === end.text) {
+      openings.pop();
+      const delimiter = {
+        type: "delimiter",
+        mode: symbol.mode,
+        left: top.text,
+        leftSize: top.size,
+        body: grouped.splice(top.index + 1),
+        right: end.text,
+        rightSize: end.size
+      };
+      grouped[top.index] = node === symbol
+        ? delimiter
+        : Object.assign({}, node, { base: delimiter });
+      continue;
+    }
+    if (end && end.open && node === symbol) {
+      openings.push({ index: grouped.length, text: end.text, size: end.size });
+    }
+    grouped.push(node);
+  }
+  return grouped;
+}
 
 const delimiters = new Set([
   "(",
@@ -46078,12 +46178,20 @@ function checkDelimiter(delim, context) {
 //                               /         \
 const needExplicitStretch = new Set(["\u002F", "\u005C", "\\backslash", "\u2216", "\\vert", "|"]);
 
-const makeFenceMo = (delim, mode, form, isStretchy) => {
+const makeFenceMo = (delim, mode, form, isStretchy, size) => {
   const text = delim === "." ? "" : delim;
   const node = new MathNode("mo", [makeText(text, mode)]);
   node.setAttribute("fence", "true");
   node.setAttribute("form", form);
-  node.setAttribute("stretchy", isStretchy ? "true" : "false");
+  if (size) {
+    // A sized delimiter in a pair, e.g. \big(a)
+    if (needExplicitStretch.has(delim)) { node.setAttribute("stretchy", "true"); }
+    node.setAttribute("symmetric", "true");
+    node.setAttribute("minsize", sizeToMaxHeight[size] + "em");
+    node.setAttribute("maxsize", sizeToMaxHeight[size] + "em");
+  } else {
+    node.setAttribute("stretchy", isStretchy ? "true" : "false");
+  }
   return node;
 };
 
@@ -46114,24 +46222,13 @@ defineFunction({
   handler: (context, args) => {
     const delim = checkDelimiter(args[0], context);
 
-    const delimNode = {
+    // If this delimiter is the base of a supsub, supsub.js works around a Chromium bug.
+    return {
       type: "delimsizing",
       mode: context.parser.mode,
       size: delimiterSizes[context.funcName].size,
       mclass: delimiterSizes[context.funcName].mclass,
       delim: delim.text
-    };
-    const nextToken = context.parser.fetch().text;
-    if (nextToken !== "^" && nextToken !== "_") {
-      return delimNode
-    } else {
-      // Chromium mis-renders a sized delim if it is the base of a supsub.
-      // So wrap it in a ordgroup.
-      return {
-        type: "ordgroup",
-        mode: "math",
-        body: [delimNode, { type: "ordgroup", mode: "math", body: [] }]
-      }
     }
   },
   mathmlBuilder: (group) => {
@@ -46259,46 +46356,23 @@ defineFunction({
         text: funcName,
         loc: token.loc
       }
-    } else if (!parser.settings.wrapDelimiterPairs) {
-      // Treat this token as an ordinary symbol.
-      return {
-        type: "atom",
-        mode: "math",
-        family: "open",
-        loc: token.loc,
-        text: funcName
-      };
     }
-    // Otherwise, try to wrap a pair of delimiters with an <mrow>.
-    const rightDelim = leftToRight[funcName];
-    // Parse the inner expression, looking for the corresponding right delimiter.
-    const body = parser.parseExpression(false, rightDelim, false);
-    const nextToken = parser.fetch().text;
-
-    if (nextToken !== rightDelim) {
-      // We were unable to find a matching right delimiter.
-      // Throw control back to renderToMathMLTree.
-      // It will reparse the entire expression with wrapDelimiterPairs set to false.
-      throw new ParseError("Unmatched delimiter");
-    }
-    parser.consume();
-
     return {
-      type: "delimiter",
-      mode: parser.mode,
-      body,
-      left: funcName,
-      right: rightDelim
+      type: "atom",
+      mode: "math",
+      family: "open",
+      loc: token.loc,
+      text: funcName
     };
   },
   mathmlBuilder: (group, style) => {
     assertParsed(group);
     const inner = buildExpression(group.body, style);
 
-    const leftNode = makeFenceMo(group.left, group.mode, "prefix", false);
+    const leftNode = makeFenceMo(group.left, group.mode, "prefix", false, group.leftSize);
     inner.unshift(leftNode);
 
-    const rightNode = makeFenceMo(group.right, group.mode, "postfix", false);
+    const rightNode = makeFenceMo(group.right, group.mode, "postfix", false, group.rightSize);
     if (group.body.length > 0) {
       const lastElement = group.body[group.body.length - 1];
       if (lastElement.type === "color" && !lastElement.isTextColor) {
@@ -46347,18 +46421,33 @@ defineFunction({
 
 const boxTags = ["\\boxed", "\\fcolorbox", "\\colorbox"];
 
+const buildLine = (group, style) => {
+  const body = buildGroup$1(group.body, style);
+  if (body.type === "mrow" && body.children.length === 0) {
+    return body
+  }
+  const isOver = group.label === "\\overline";
+  // U+203E's Unicode name, "overline", reads well in a screen reader.
+  const rule = new MathNode("mo", [new TextNode(isOver ? "\u203e" : "_")]);
+  rule.setAttribute("stretchy", "true");
+  // line is rendered by Gecko or non-browser user agents.
+  const line = new MathNode(isOver ? "mover" : "munder", [body, rule]);
+  line.setAttribute(isOver ? "accent" : "accentunder", "true");
+  // Firefox stretches the <mo> to the base width, so it renders the <mo>.
+  // Chromium and WebKit do not stretch it reliably. For them, the Temml CSS
+  // hides the <mo> and draws a border instead.
+  line.classes.push(isOver ? "tml-overline" : "tml-underline");
+  // Keep the enclosing row so decorated operator names retain their usual spacing.
+  return new MathNode("mrow", [line])
+};
+
 const mathmlBuilder$7 = (group, style) => {
+  if (group.label === "\\overline" || group.label === "\\underline") {
+    return buildLine(group, style)
+  }
   const tag = boxTags.includes(group.label) ? "mrow" : "menclose";
   const node = new MathNode(tag, [buildGroup$1(group.body, style)]);
   switch (group.label) {
-    case "\\overline":
-      node.setAttribute("notation", "top"); // for Firefox & WebKit
-      node.classes.push("tml-overline");    // for Chromium
-      break
-    case "\\underline":
-      node.setAttribute("notation", "bottom");
-      node.classes.push("tml-underline");
-      break
     case "\\cancel":
       node.setAttribute("notation", "updiagonalstrike");
       node.children.push(new MathNode("mrow", [], ["tml-cancel", "upstrike"]));
@@ -46803,8 +46892,8 @@ const offset$1 = Object.freeze({
   },
   lowerCaseGreek: { // α-ω
     "normal": ch =>                 { return 0 },
-    "bold": ch =>                   { return 0x1D311 },
-    "italic": ch =>                 { return 0x1D34B },
+    "bold": ch =>                   { return ch === "\u03d5" ? 0x1D30A : 0x1D311 },
+    "italic": ch =>                 { return ch === "\u03d5" ? 0x1D344 : 0x1D34B },
     "bold-italic": ch =>            { return ch === "\u03d5" ? 0x1D37E : 0x1D385 },
     "script": ch =>                 { return 0 },
     "script-bold": ch =>            { return 0 },
@@ -46812,10 +46901,10 @@ const offset$1 = Object.freeze({
     "fraktur-bold": ch =>           { return 0 },
     "double-struck": ch =>          { return 0 },
     // Unicode has no code points for regular-weight san-serif Greek. Use bold.
-    "sans-serif": ch =>             { return 0x1D3BF },
-    "sans-serif-bold": ch =>        { return 0x1D3BF },
+    "sans-serif": ch =>             { return ch === "\u03d5" ? 0x1D3B8 : 0x1D3BF },
+    "sans-serif-bold": ch =>        { return ch === "\u03d5" ? 0x1D3B8 : 0x1D3BF },
     "sans-serif-italic": ch =>      { return 0 },
-    "sans-serif-bold-italic": ch => { return 0x1D3F9 },
+    "sans-serif-bold-italic": ch => { return ch === "\u03d5" ? 0x1D3F2 : 0x1D3F9 },
     "monospace": ch =>              { return 0 }
   },
   varGreek: { // \varGamma, etc
@@ -46919,14 +47008,44 @@ const isLongVariableName = (group, font) => {
   return true
 };
 
+// Is node an <mi> or <mn> whose text is a Unicode Mathematical Alphanumeric
+// character, e.g., 𝒙 or 𝟑? Those are already bold and need no font-weight.
+const isUnicodeBold = node => {
+  if (!(node.type === "mi" || node.type === "mn")) { return false }
+  // An <mn> may hold several text nodes, e.g., 𝟏𝟐, so check the combined text.
+  const text = node.toText();
+  if (!text) { return false }
+  const codePoint = text.codePointAt(0);
+  return 0x1D400 <= codePoint && codePoint <= 0x1D7FF
+};
+
+const applyBoldsymbol = mathGroup => {
+  // Unicode supplies bold letters and digits, but not bold radicals, accents, etc.
+  // So apply font-weight to the outer element, then reset any direct child that
+  // is already a Unicode bold character, to avoid double-bolding it.
+  // A Unicode bold character deeper in the tree will be double-bolded. We accept that edge case.
+  if (isUnicodeBold(mathGroup)) { return }
+  // A row of nothing but Unicode bold characters needs no styling, e.g., \boldsymbol{ab1}.
+  if (mathGroup.type === "mrow" && mathGroup.children.every(isUnicodeBold)) { return }
+  mathGroup.style.fontWeight = "bold";
+  for (const child of mathGroup.children) {
+    if (isUnicodeBold(child)) { child.style.fontWeight = "normal"; }
+  }
+};
+
 const mathmlBuilder$6 = (group, style) => {
   const font = group.font;
   const newStyle = style.withFont(font);
   const mathGroup = buildGroup$1(group.body, newStyle);
 
   if (mathGroup.children.length === 0) { return mathGroup } // empty group, e.g., \mathrm{}
-  if (font === "boldsymbol" && ["mo", "mpadded", "mrow"].includes(mathGroup.type)) {
-    mathGroup.style.fontWeight = "bold";
+  if (font === "boldsymbol") {
+    if (mathGroup.type) {
+      applyBoldsymbol(mathGroup);
+    } else {
+      // A DocumentFragment has no markup of its own, so style each of its children.
+      mathGroup.children.forEach(applyBoldsymbol);
+    }
     return mathGroup
   }
   // Check if it is possible to consolidate elements into a single <mi> element.
@@ -46953,32 +47072,7 @@ const mathmlBuilder$6 = (group, style) => {
     mpadded.setAttribute("lspace", "0");
     return mpadded
   }
-  let canConsolidate = mathGroup.children[0].type === "mo";
-  for (let i = 1; i < mathGroup.children.length; i++) {
-    if (mathGroup.children[i].type === "mo" && font === "boldsymbol") {
-      mathGroup.children[i].style.fontWeight = "bold";
-    }
-    if (mathGroup.children[i].type !== "mi") { canConsolidate = false; }
-    const localVariant = mathGroup.children[i].attributes &&
-      mathGroup.children[i].attributes.mathvariant || "";
-    if (localVariant !== "normal") { canConsolidate = false; }
-  }
-  if (!canConsolidate) { return mathGroup }
-  // Consolidate the <mi> elements.
-  const mi = mathGroup.children[0];
-  for (let i = 1; i < mathGroup.children.length; i++) {
-    mi.children.push(mathGroup.children[i].children[0]);
-  }
-  if (mi.attributes.mathvariant && mi.attributes.mathvariant === "normal") {
-    // Workaround for a Firefox bug that renders spurious space around
-    // a <mi mathvariant="normal">
-    // Ref: https://bugs.webkit.org/show_bug.cgi?id=129097
-    // We insert a text node that contains a zero-width space and wrap in an mrow.
-    // TODO: Get rid of this <mi> workaround when the Firefox bug is fixed.
-    const bogus = new MathNode("mtext", new TextNode("\u200b"));
-    return new MathNode("mrow", [bogus, mi])
-  }
-  return mi
+  return mathGroup
 };
 
 const fontAliases = {
@@ -48267,7 +48361,8 @@ const ordAtomTypes = ["textord", "mathord", "atom"];
 const noSuccessor = ["\\smallint"];
 
 // Math operators (e.g. \sin) need a space between these types and themselves:
-const ordTypes = ["textord", "mathord", "ordgroup", "close", "leftright", "font"];
+const ordTypes = ["textord", "mathord", "ordgroup", "close", "leftright", "font",
+  "delimiter", "supsub", "genfrac", "sqrt", "accent"];
 
 // NOTE: Unlike most `builders`s, this one handles not only "op", but also
 // "supsub" since some of them (like \int) can affect super/subscripting.
@@ -49368,6 +49463,11 @@ defineFunctionBuilders({
     const children = group.stack && group.base.body.length === 1
       ? [buildGroup$1(group.base.body[0], style)]
       : [buildGroup$1(group.base, style)];
+    if (group.base && group.base.type === "delimsizing") {
+      // Chromium mis-renders an unpaired sized delimiter if it is the base of a supsub.
+      // So wrap it in an <mrow>, along with an empty <mrow>.
+      children[0] = new MathNode("mrow", [children[0], new MathNode("mrow")]);
+    }
 
     // Note regarding scriptstyle level.
     // (Sub|super)scripts should not shrink beyond MathML scriptlevel 2 aka \scriptscriptstyle
@@ -49705,11 +49805,13 @@ defineFunctionBuilders({
       }
     }
     const text = makeText(ch, group.mode, style);
-    const variant = getVariant(group, style) || "normal";
+    let variant = getVariant(group, style) || "normal";
 
     let node;
     if (numberRegEx$2.test(group.text)) {
       const tag = group.mode === "text" ? "mtext" : "mn";
+      // LaTeX \boldsymbol renders digits upright bold, like \mathbf.
+      if (style.font === "boldsymbol" && variant === "bold-italic") { variant = "bold"; }
       if (variant === "italic" || variant === "bold-italic") {
         return italicNumber(text, variant, tag)
       } else {
@@ -50170,6 +50272,26 @@ const implicitCommands = {
   "\\nolimits": true // Parser.js
 };
 
+/**
+ * Check that the first token `{` is matched by the last token `}`,
+ * so the braces enclose the whole argument (`{a}` or `{{a}^{b}}`,
+ * but not `{a}^{b}` or `{a}{b}`).
+ */
+const isOneGroup = tokens => {
+  let depth = 0;
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (tokens[i].text === "{") {
+      ++depth;
+    } else if (tokens[i].text === "}") {
+      --depth;
+      if (depth === 0) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 class MacroExpander {
   constructor(input, settings, mode) {
     this.settings = settings;
@@ -50342,7 +50464,8 @@ class MacroExpander {
     } while (depth !== 0 || isDelimited);
     // If the argument found ... has the form ‘{<nested tokens>}’,
     // ... the outermost braces enclosing the argument are removed
-    if (start.text === "{" && tokens[tokens.length - 1].text === "}") {
+    if (start.text === "{" && tokens[tokens.length - 1].text === "}" &&
+      isOneGroup(tokens)) {
       tokens.pop();
       tokens.shift();
     }
@@ -51066,6 +51189,7 @@ var unicodeSymbols = {
 const binLeftCancellers = ["bin", "op", "open", "punct", "rel"];
 const sizeRegEx = /([-+]?) *(\d+(?:\.\d*)?|\.\d+) *([a-z]{2})/;
 const textRegEx$1 = /^ *\\text/;
+const precomposedPrimes = ["\\dprime", "\\trprime", "\\qprime"];
 
 /**
  * This file contains the parser used to parse out a TeX expression from the
@@ -51266,7 +51390,9 @@ class Parser {
       }
       body.push(atom);
       // Keep a record of the atom type, so that op.js can set correct spacing.
-      this.prevAtomType = atom.type === "atom" ? atom.family : atom.type;
+      // For x^2, \lim_x, etc., spacing depends on the base, not the scripts.
+      const node = atom.type === "supsub" && atom.base ? atom.base : atom;
+      this.prevAtomType = node.type === "atom" ? node.family : node.type;
     }
     if (this.mode === "text") {
       this.formLigatures(body);
@@ -51282,6 +51408,7 @@ class Parser {
    * then the expression is ambiguous.  This can be resolved by adding {}.
    */
   handleInfixNodes(body) {
+    const groupPairs = this.mode === "math";
     let overIndex = -1;
     let funcName;
 
@@ -51299,8 +51426,12 @@ class Parser {
       let numerNode;
       let denomNode;
 
-      const numerBody = body.slice(0, overIndex);
-      const denomBody = body.slice(overIndex + 1);
+      let numerBody = body.slice(0, overIndex);
+      let denomBody = body.slice(overIndex + 1);
+      if (groupPairs) {
+        numerBody = groupDelimiterPairs(numerBody);
+        denomBody = groupDelimiterPairs(denomBody);
+      }
 
       if (numerBody.length === 1 && numerBody[0].type === "ordgroup") {
         numerNode = numerBody[0];
@@ -51322,7 +51453,7 @@ class Parser {
       }
       return [node];
     } else {
-      return body;
+      return groupPairs ? groupDelimiterPairs(body) : body;
     }
   }
 
@@ -51340,7 +51471,7 @@ class Parser {
     let group;
     do {
       group = this.parseGroup(name);
-    } while (group.type && group.type === "internal")
+    } while (group && group.type === "internal")
 
     if (!group) {
       throw new ParseError("Expected group after '" + symbol + "'", symbolToken);
@@ -51447,6 +51578,10 @@ class Parser {
           // For each one, add another prime to the list
           primes.push(prime);
           this.consume();
+        }
+        const precomposed = precomposedPrimes[primes.length - 2];
+        if (precomposed) {
+          primes.splice(0, primes.length, Object.assign({}, prime, { text: precomposed }));
         }
         // If there's a superscript following the primes, combine that
         // superscript in with the primes.
@@ -52075,27 +52210,10 @@ const parseTree = function(toParse, settings) {
   if (!(typeof toParse === "string" || toParse instanceof String)) {
     throw new TypeError("Temml can only parse string typed expression")
   }
-  let tree;
-  let parser;
-  try {
-    parser = new Parser(toParse, settings);
-    // Blank out any \df@tag to avoid spurious "Duplicate \tag" errors
-    delete parser.gullet.macros.current["\\df@tag"];
-
-    tree = parser.parse();
-  } catch (error) {
-    if (error.toString() === "ParseError:  Unmatched delimiter") {
-      // Abandon the attempt to wrap delimiter pairs in an <mrow>.
-      // Try again, and put each delimiter into an <mo> element.
-      settings.wrapDelimiterPairs = false;
-      parser = new Parser(toParse, settings);
-      // Blank out any \df@tag to avoid spurious "Duplicate \tag" errors
-      delete parser.gullet.macros.current["\\df@tag"];
-      tree = parser.parse();
-    } else {
-      throw error;
-    }
-  }
+  const parser = new Parser(toParse, settings);
+  // Blank out any \df@tag to avoid spurious "Duplicate \tag" errors
+  delete parser.gullet.macros.current["\\df@tag"];
+  let tree = parser.parse();
 
   // LaTeX ignores a \tag placed outside an AMS environment.
   if (!(tree.length > 0 &&  tree[0].type && tree[0].type === "array" && tree[0].addEqnNum)) {
@@ -52154,6 +52272,7 @@ class Style {
     this.fontWeight = data.fontWeight || "";
     this.fontShape = data.fontShape || "";
     this.maxSize = data.maxSize;                // [number, number]
+    this.strict = data.strict || false;         // boolean
   }
 
   /**
@@ -52169,7 +52288,8 @@ class Style {
       fontSize: this.fontSize,
       fontWeight: this.fontWeight,
       fontShape: this.fontShape,
-      maxSize: this.maxSize
+      maxSize: this.maxSize,
+      strict: this.strict
     };
 
     for (const key in extension) {
@@ -52272,7 +52392,7 @@ class Style {
  * https://mit-license.org/
  */
 
-const version = "0.14.0";
+const version = "0.14.1";
 
 function postProcess(block) {
   const labelMap = {};
@@ -52709,7 +52829,8 @@ const renderToMathMLTree = function(expression, options) {
     const tree = parseTree(expression, settings);
     const style = new Style({
       level: settings.displayMode ? StyleLevel.DISPLAY : StyleLevel.TEXT,
-      maxSize: settings.maxSize
+      maxSize: settings.maxSize,
+      strict: settings.strict
     });
     return buildMathML(tree, expression, style, settings);
   } catch (error) {
@@ -57107,6 +57228,9 @@ const defaultAppState = {
 // The drawing elements: dwg.children[2].children[0].children.
 const getChildren = dwg => dwg.children[2].children[0].children;
 
+// The tracked temporary-layer UI: dimension dots, trim reference line, resize marks.
+const getTempUI = dwg => dwg.children[2].children[1].children;
+
 // The current rubber-band (temporary) element, or null.
 const getTemp = dwg => dwg.tempEl.length === 0 ? null : dwg.tempEl[dwg.tempEl.length - 1];
 
@@ -57918,7 +58042,7 @@ const freehandPathD = points => {
 
 const ovalOrRect = ['oval', 'rect'];
 
-// The point found by the most recent end/mid/centroid/nearest/intersection snap,
+// The point found by the most recent end/mid/centroid/nearest/intersection/perpendicular snap,
 // or null if that call found none in range (or used another snap mode).
 // Read by snapMarker.js to show the user where the next click will land.
 let snapHit = null;
@@ -57949,10 +58073,21 @@ const anchorPoint = element => {
   return element.firstPoint
 };
 
+// The last blue dot the Dimension tool has placed, or null.
+const lastDimensionDot = (appState, dwg) => {
+  if (appState.tool !== 'dimension') { return null }
+  const dots = getTempUI(dwg);
+  if (dots.length === 0) { return null }
+  const dot = dots[dots.length - 1];
+  return { x: dot.attrs.cx, y: dot.attrs.cy }
+};
+
 // The Move and Duplicate tools draw no temp element; their first click is the
-// start point that moveTool.js keeps in appState._moveState.
+// start point that moveTool.js keeps in appState._moveState. The Dimension tool
+// draws none either; its clicks are blue dots on the temporary layer.
 const currentAnchor = (appState, dwg) =>
-  anchorPoint(getTemp(dwg)) || appState._moveState?.startPoint || null;
+  anchorPoint(getTemp(dwg)) || appState._moveState?.startPoint ||
+  lastDimensionDot(appState, dwg) || null;
 
 // Elements eligible to participate in 'intersection' snap. A freehand stroke
 // approximates its curve with dozens/hundreds of tiny line segments (see the
@@ -58203,9 +58338,7 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
           if (ab2 !== 0) {
             const AP = { x: firstPoint.x - A.x, y: firstPoint.y - A.y };
             const t = (AP.x * AB.x + AP.y * AB.y) / ab2;
-            const perp = { x: A.x + t * AB.x, y: A.y + t * AB.y };
-            modelPoint.x = perp.x;
-            modelPoint.y = perp.y;
+            snapHit = { x: A.x + t * AB.x, y: A.y + t * AB.y };
           }
         } else if (bestSeg.type === 'circle' || bestSeg.type === 'arc') {
           // Find the line from firstPoint to the center of the circle
@@ -58224,8 +58357,10 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
             }
           }
           // Find the point on the circle that is perpendicular to this line
-          modelPoint.x = cx + (dx / distToCenter) * Math.abs(bestSeg.r);
-          modelPoint.y = cy + (dy / distToCenter) * Math.abs(bestSeg.r);
+          snapHit = {
+            x: cx + (dx / distToCenter) * Math.abs(bestSeg.r),
+            y: cy + (dy / distToCenter) * Math.abs(bestSeg.r)
+          };
         }
       }
       break
@@ -59637,6 +59772,17 @@ function getInputBoxText(inputBox) {
   return txt.value
 }
 
+// "vertical" text is centered on its point and turned 90° CCW, so it reads
+// from the bottom up. Its geometry is that of "middle" text, plus a rotation.
+const isVertical = position => (position || "").toLowerCase() === "vertical";
+
+// A text element's transform. scale(1, -1) turns the text right side up in the
+// model's y-up frame. Vertical text then turns 90° CCW about its model point,
+// so the transform must be rebuilt whenever that point moves.
+const textTransform = (position, modelPoint) => isVertical(position)
+  ? `rotate(90, ${modelPoint.x}, ${modelPoint.y}) scale(1, -1)`
+  : `scale(1, -1)`;
+
 // Estimate the bounding box of a text element based on its content and font size.
 // This is a rough estimate since we don't have actual text metrics without rendering.
 // We assume average character width is about 0.6em and line height is about 1.2em.
@@ -59666,6 +59812,10 @@ const getTextBoundingBox = (text, modelPoint, appState) => {
   width = (Math.max(...lines.map(lineWidth)) || 2) * fontSize * 0.6 / S;
   // Estimate height: 1em per line
   height = lines.length * fontSize / S;
+  // Vertical text is the centered block turned 90°, so its box swaps width and height.
+  if (isVertical(appState.textposition)) {
+    return { x: x - height / 2, y: y - width / 2, width: height, height: width }
+  }
   // Define position, { x, y, width, height}, where (x,y) is the bottom-left corner
   // x, y, width, height all in model coordinates
   const position = { width, height };
@@ -59812,8 +59962,7 @@ const createTextElement = (str, modelPoint, appState) => {
     attrs: {
       x: textPoint.x,
       y: -1 * textPoint.y,       // Because of the transform on the next line
-      transform: `scale(1, -1)`, // To reverse the SVG y-axis direction
-                                 // Otherwise text is displayed upside down
+      transform: textTransform(textPosition, modelPoint), // Otherwise text is upside down
       'fontfamily': appState.fontfamily,
       'fontsize': `${appState.fontsize}px`, // This will be scaled in dwg.js
       'fontweight': appState.fontweight,
@@ -59865,9 +60014,10 @@ const moveText = (str, el, dx, dy, scaleFactor) => {
   // Move the text element by dx, dy in model coordinates
   const newX = parseFloat(el.attrs.x) + dx;
   const newY = parseFloat(el.attrs.y) - dy; // Because of SVG y-axis direction
+  const transform = textTransform(el.position, { x: el.modelPoint.x + dx, y: el.modelPoint.y + dy });
   const newEl = {
     tag: 'text',
-    attrs: { ...el.attrs, x: newX, y: newY },
+    attrs: { ...el.attrs, x: newX, y: newY, transform },
     children: el.children,
     text: str,
     position: el.position,
@@ -59886,12 +60036,16 @@ const moveText = (str, el, dx, dy, scaleFactor) => {
   return newEl
 };
 
-const rotatedTextPosition = (textPosition, angle, cx, cy) => {
+const rotatedTextPosition = (textPosition, angle, allowVertical) => {
   const position = (textPosition || "middle").toLowerCase();
   const isLeader = position.startsWith("leader");
 
-  if (position === "middle" || position === "centered") {
-    return position
+  if (position === "middle" || position === "centered" || position === "vertical") {
+    // Centered text turns between horizontal and vertical. An odd number of
+    // quarter turns switches it; text never reads from the top down.
+    const quarterTurns = Math.round(angle / (Math.PI / 2));
+    if (!allowVertical || quarterTurns % 2 === 0) { return position }
+    return position === "vertical" ? "middle" : "vertical"
   }
 
   const basePosition = isLeader
@@ -59926,8 +60080,10 @@ const rotatedTextPosition = (textPosition, angle, cx, cy) => {
   return rotatedPosition
 };
 
-const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
-  // Rotate the text element around point (cx, cy) by angle in radians
+const rotateText = (str, el, angle, cx, cy, scaleFactor, allowVertical = true) => {
+  // Rotate the text element around point (cx, cy) by angle in radians.
+  // allowVertical is false for a dimension, arrow, or dot label, whose
+  // statement can't save a vertical position.
   const x = el.modelPoint.x; // model space coordinate
   const y = el.modelPoint.y;
   const radius = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
@@ -59935,7 +60091,7 @@ const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
   const newAngle = currentAngle + angle;
   const newModelX = cx + Math.cos(newAngle) * radius;
   const newModelY = cy + Math.sin(newAngle) * radius; // model space coordinate
-  const textPosition = rotatedTextPosition(el.position, angle);
+  const textPosition = rotatedTextPosition(el.position, angle, allowVertical);
   const localAppState = structuredClone(el.attrs);
   localAppState.textposition = textPosition;
   localAppState.fontsize =
@@ -59958,7 +60114,7 @@ const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
     attrs: { ...el.attrs,
       x: textPoint.x,
       y: -1 * textPoint.y,              // Because of following line
-      transform: `scale(1, -1)`,  // to display text right side up in SVG
+      transform: textTransform(textPosition, { x: newModelX, y: newModelY }),
       'text-anchor': textanchor,
     },
     children: el.children,
@@ -60075,7 +60231,7 @@ const mirrorText = (str, el, newModelPoint, refLine, scaleFactor) => {
       x: textPoint.x,
       y: -textPoint.y,
       'text-anchor': textanchor,
-      transform: 'scale(1, -1)'
+      transform: textTransform(mirroredTextPosition, newModelPoint)
     },
     children: el.children,
     text: str,
@@ -60112,7 +60268,8 @@ const text = Object.freeze({
   moveText,
   replaceText,
   rotateText,
-  setContentEditableText
+  setContentEditableText,
+  textTransform
 });
 
 const arrowheadFor = strokewidth => {
@@ -60772,7 +60929,7 @@ const clearTempAndSelection = (appState, domRefs, dwg) => {
 const linetypeByDash = Object.fromEntries(Object.entries(dashMap)
   .filter(([, dash]) => dash).map(([name, dash]) => [dash, name]));
 
-const textPositionRegEx$1 = /^(above|leader|middle|below)?(left|right)?$/;
+const textPositionRegEx$1 = /^(?:vertical|(above|leader|middle|below)?(left|right)?)$/;
 // A string between double quotation marks. Each " inside it is written as "",
 // which parse.js reads back as one ". A backslash is just a backslash.
 const quote = str => '"' + String(str).replace(/"/g, '""') + '"';
@@ -60796,6 +60953,17 @@ const isArrowPath = el => el.tag === 'path' && !el.attrs['data-freehand'] &&
 const isDot = el => el.tag === 'circle' && el.attrs['data-dot'] !== undefined &&
   Math.abs(el.attrs.r - Number(el.attrs['data-dot'])) <= 1e-9 * Math.abs(el.attrs.r);
 
+// The strokewidth statement, if any, that a stroked element needs. elementObject.js
+// omits the stroke-width attribute at the default width of 1, so a missing
+// attribute means 1, not "same as before". A width of 0 must be written too.
+const strokewidthStatement = (el, dwgState) => {
+  if (el.attrs.stroke === undefined) { return '' } // e.g. text, which has no stroke
+  const width = el.attrs['stroke-width'] === undefined ? 1 : parseFloat(el.attrs['stroke-width']);
+  if (width === dwgState.strokewidth) { return '' }
+  dwgState.strokewidth = width;
+  return `strokewidth ${width}\n`
+};
+
 // The style statements (stroke, fill, fontsize, …) that el needs and dwgState
 // doesn't yet have. Updates dwgState to match.
 const styleStatements = (el, dwgState) => {
@@ -60804,10 +60972,7 @@ const styleStatements = (el, dwgState) => {
     output += `stroke ${quote(el.attrs.stroke)}\n`;
     dwgState.stroke = el.attrs.stroke;
   }
-  if (el.attrs['stroke-width'] && parseFloat(el.attrs['stroke-width']) !== dwgState.strokewidth) {
-    output += `strokewidth ${el.attrs['stroke-width']}\n`;
-    dwgState.strokewidth = parseFloat(el.attrs['stroke-width']);
-  }
+  output += strokewidthStatement(el, dwgState);
   if (el.attrs['stroke-dasharray'] && linetypeByDash[el.attrs['stroke-dasharray']] !== dwgState.linetype) {
     output += `linetype ${quote(linetypeByDash[el.attrs['stroke-dasharray']])}\n`;
     dwgState.linetype = linetypeByDash[el.attrs['stroke-dasharray']];
@@ -60969,10 +61134,7 @@ const stringifyArrow = ([arrow, textElement], dwgState) => {
     output += `stroke ${quote(arrow.attrs.stroke)}\n`;
     dwgState.stroke = arrow.attrs.stroke;
   }
-  if (arrow.attrs['stroke-width'] && parseFloat(arrow.attrs['stroke-width']) !== dwgState.strokewidth) {
-    output += `strokewidth ${arrow.attrs['stroke-width']}\n`;
-    dwgState.strokewidth = parseFloat(arrow.attrs['stroke-width']);
-  }
+  output += strokewidthStatement(arrow, dwgState);
   // Now write the arrow geometry.
   output += "arrow (";
   arrow.points.forEach((step, index) => {
@@ -61364,7 +61526,7 @@ const stringRegEx = /^"(?:[^"]|"")*"/;
 // The rest of a text string, after its opening quote, up to its closing quote.
 const textContentRegEx = /^(?:[^"]|"")*"/;
 // What may follow a text string's closing quote on the same line.
-const textPositionRegEx = /^\s*(?:,\s*"(above|leader|middle|below)?(left|right)?")?\s*$/i;
+const textPositionRegEx = /^\s*(?:,\s*"(?:(vertical)|(above|leader|middle|below)?(left|right)?)")?\s*$/i;
 
 // Remove the surrounding quotes of a string token, and turn each "" into ".
 const unquote = token => token.slice(1, -1).replace(/""/g, '"');
@@ -61538,7 +61700,7 @@ const parseText = (str, appState) => {
   const tail = rest.slice(contentMatch[0].length, posEOL === -1 ? rest.length : posEOL);
   const positionMatch = tail.match(textPositionRegEx);
   if (!positionMatch) { throw new Error(`Invalid text command`) }
-  const textPosition = (positionMatch[1] || "") + (positionMatch[2] || "") || "middle";
+  const textPosition = (positionMatch[1] || positionMatch[2] || "") + (positionMatch[3] || "") || "middle";
   // Build via text.js's createTextElement so a parsed text element has the
   // same shape (attrs naming, modelPoint, position) as one created by the
   // text tool, dimension tool, or arrow label — see shapeParse.js's history
@@ -63029,6 +63191,8 @@ const scaleElement = (el, factor, anchor, scaleFactor) => {
     );
     newEl.attrs.x = textPoint.x;
     newEl.attrs.y = -1 * textPoint.y;
+    // Vertical text turns about its model point, which just moved.
+    newEl.attrs.transform = text.textTransform(el.position, newModelPoint);
     newEl.modelPoint = newModelPoint;
     newEl.boundingBox = text.getTextBoundingBox(el.text, newModelPoint, localAppState);
   } else if ('x' in el.attrs) { // e.g., rect, image
@@ -64277,6 +64441,8 @@ function translateVirtualElement(el, dx, dy) {
       newAttrs.y = y - dy; // SVG y-axis is flipped relative to model space — see text.js's moveText
       if (el.modelPoint) {
         newModelPoint = { x: el.modelPoint.x + dx, y: el.modelPoint.y + dy };
+        // Vertical text turns about its model point, which just moved.
+        newAttrs.transform = text.textTransform(el.position, newModelPoint);
       }
       break
     }
@@ -66500,7 +66666,9 @@ const clickTool = Object.freeze({
             }
             case 'text': {
               const clone = structuredClone(el);
-              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor);
+              // A dimension, arrow, or dot label can't be saved as vertical text.
+              const allowVertical = !groups.isLeafGroupMember(el);
+              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor, allowVertical);
               if (appState.duplicateOnMove) {
                 utils.pushDuplicate(dwg, dwgMgr, newTextElement, groupIdMap);
                 newSelection.push(newTextElement);
@@ -71335,6 +71503,7 @@ const sketchHtml = `
             <option value="middle" selected>Middle</option>
             <option value="left">Left</option>
             <option value="right">Right</option>
+            <option value="vertical">Vertical</option>
           </select>
           <!-- Values are px: 1 pt = 4/3 px -->
           <select id="font-size" title="Font size">
