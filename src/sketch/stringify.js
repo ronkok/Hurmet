@@ -16,7 +16,7 @@ import { dashMap as sharedDashMap } from './shared.js'
 const linetypeByDash = Object.fromEntries(Object.entries(sharedDashMap)
   .filter(([, dash]) => dash).map(([name, dash]) => [dash, name]))
 
-const textPositionRegEx = /^(above|leader|middle|below)?(left|right)?$/
+const textPositionRegEx = /^(?:vertical|(above|leader|middle|below)?(left|right)?)$/
 // A string between double quotation marks. Each " inside it is written as "",
 // which parse.js reads back as one ". A backslash is just a backslash.
 const quote = str => '"' + String(str).replace(/"/g, '""') + '"'

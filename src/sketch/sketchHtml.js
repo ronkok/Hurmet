@@ -1537,6 +1537,7 @@ export const sketchHtml = `
             <option value="middle" selected>Middle</option>
             <option value="left">Left</option>
             <option value="right">Right</option>
+            <option value="vertical">Vertical</option>
           </select>
           <!-- Values are px: 1 pt = 4/3 px -->
           <select id="font-size" title="Font size">

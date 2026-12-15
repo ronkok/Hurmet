@@ -117,6 +117,8 @@ export const scaleElement = (el, factor, anchor, scaleFactor) => {
     )
     newEl.attrs.x = textPoint.x
     newEl.attrs.y = -1 * textPoint.y
+    // Vertical text turns about its model point, which just moved.
+    newEl.attrs.transform = text.textTransform(el.position, newModelPoint)
     newEl.modelPoint = newModelPoint
     newEl.boundingBox = text.getTextBoundingBox(el.text, newModelPoint, localAppState)
   } else if ('x' in el.attrs) { // e.g., rect, image

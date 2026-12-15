@@ -329,7 +329,9 @@ export const clickTool = Object.freeze({
             }
             case 'text': {
               const clone = structuredClone(el)
-              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor)
+              // A dimension, arrow, or dot label can't be saved as vertical text.
+              const allowVertical = !groups.isLeafGroupMember(el)
+              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor, allowVertical)
               if (appState.duplicateOnMove) {
                 utils.pushDuplicate(dwg, dwgMgr, newTextElement, groupIdMap)
                 newSelection.push(newTextElement)

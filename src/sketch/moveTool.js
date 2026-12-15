@@ -98,6 +98,8 @@ export function translateVirtualElement(el, dx, dy) {
       newAttrs.y = y - dy // SVG y-axis is flipped relative to model space — see text.js's moveText
       if (el.modelPoint) {
         newModelPoint = { x: el.modelPoint.x + dx, y: el.modelPoint.y + dy }
+        // Vertical text turns about its model point, which just moved.
+        newAttrs.transform = text.textTransform(el.position, newModelPoint)
       }
       break
     }

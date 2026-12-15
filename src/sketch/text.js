@@ -29,6 +29,17 @@ function getInputBoxText(inputBox) {
   return txt.value
 }
 
+// "vertical" text is centered on its point and turned 90° CCW, so it reads
+// from the bottom up. Its geometry is that of "middle" text, plus a rotation.
+const isVertical = position => (position || "").toLowerCase() === "vertical"
+
+// A text element's transform. scale(1, -1) turns the text right side up in the
+// model's y-up frame. Vertical text then turns 90° CCW about its model point,
+// so the transform must be rebuilt whenever that point moves.
+const textTransform = (position, modelPoint) => isVertical(position)
+  ? `rotate(90, ${modelPoint.x}, ${modelPoint.y}) scale(1, -1)`
+  : `scale(1, -1)`
+
 // Estimate the bounding box of a text element based on its content and font size.
 // This is a rough estimate since we don't have actual text metrics without rendering.
 // We assume average character width is about 0.6em and line height is about 1.2em.
@@ -58,6 +69,10 @@ const getTextBoundingBox = (text, modelPoint, appState) => {
   width = (Math.max(...lines.map(lineWidth)) || 2) * fontSize * 0.6 / S;
   // Estimate height: 1em per line
   height = lines.length * fontSize / S;
+  // Vertical text is the centered block turned 90°, so its box swaps width and height.
+  if (isVertical(appState.textposition)) {
+    return { x: x - height / 2, y: y - width / 2, width: height, height: width }
+  }
   // Define position, { x, y, width, height}, where (x,y) is the bottom-left corner
   // x, y, width, height all in model coordinates
   const position = { width, height }
@@ -204,8 +219,7 @@ const createTextElement = (str, modelPoint, appState) => {
     attrs: {
       x: textPoint.x,
       y: -1 * textPoint.y,       // Because of the transform on the next line
-      transform: `scale(1, -1)`, // To reverse the SVG y-axis direction
-                                 // Otherwise text is displayed upside down
+      transform: textTransform(textPosition, modelPoint), // Otherwise text is upside down
       'fontfamily': appState.fontfamily,
       'fontsize': `${appState.fontsize}px`, // This will be scaled in dwg.js
       'fontweight': appState.fontweight,
@@ -257,9 +271,10 @@ const moveText = (str, el, dx, dy, scaleFactor) => {
   // Move the text element by dx, dy in model coordinates
   const newX = parseFloat(el.attrs.x) + dx
   const newY = parseFloat(el.attrs.y) - dy // Because of SVG y-axis direction
+  const transform = textTransform(el.position, { x: el.modelPoint.x + dx, y: el.modelPoint.y + dy })
   const newEl = {
     tag: 'text',
-    attrs: { ...el.attrs, x: newX, y: newY },
+    attrs: { ...el.attrs, x: newX, y: newY, transform },
     children: el.children,
     text: str,
     position: el.position,
@@ -278,12 +293,16 @@ const moveText = (str, el, dx, dy, scaleFactor) => {
   return newEl
 }
 
-const rotatedTextPosition = (textPosition, angle, cx, cy) => {
+const rotatedTextPosition = (textPosition, angle, allowVertical) => {
   const position = (textPosition || "middle").toLowerCase()
   const isLeader = position.startsWith("leader")
 
-  if (position === "middle" || position === "centered") {
-    return position
+  if (position === "middle" || position === "centered" || position === "vertical") {
+    // Centered text turns between horizontal and vertical. An odd number of
+    // quarter turns switches it; text never reads from the top down.
+    const quarterTurns = Math.round(angle / (Math.PI / 2))
+    if (!allowVertical || quarterTurns % 2 === 0) { return position }
+    return position === "vertical" ? "middle" : "vertical"
   }
 
   const basePosition = isLeader
@@ -318,8 +337,10 @@ const rotatedTextPosition = (textPosition, angle, cx, cy) => {
   return rotatedPosition
 }
 
-const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
-  // Rotate the text element around point (cx, cy) by angle in radians
+const rotateText = (str, el, angle, cx, cy, scaleFactor, allowVertical = true) => {
+  // Rotate the text element around point (cx, cy) by angle in radians.
+  // allowVertical is false for a dimension, arrow, or dot label, whose
+  // statement can't save a vertical position.
   const x = el.modelPoint.x // model space coordinate
   const y = el.modelPoint.y
   const radius = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2)
@@ -327,7 +348,7 @@ const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
   const newAngle = currentAngle + angle
   const newModelX = cx + Math.cos(newAngle) * radius
   const newModelY = cy + Math.sin(newAngle) * radius // model space coordinate
-  const textPosition = rotatedTextPosition(el.position, angle, cx, cy)
+  const textPosition = rotatedTextPosition(el.position, angle, allowVertical)
   const localAppState = structuredClone(el.attrs)
   localAppState.textposition = textPosition
   localAppState.fontsize =
@@ -350,7 +371,7 @@ const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
     attrs: { ...el.attrs,
       x: textPoint.x,
       y: -1 * textPoint.y,              // Because of following line
-      transform: `scale(1, -1)`,  // to display text right side up in SVG
+      transform: textTransform(textPosition, { x: newModelX, y: newModelY }),
       'text-anchor': textanchor,
     },
     children: el.children,
@@ -467,7 +488,7 @@ const mirrorText = (str, el, newModelPoint, refLine, scaleFactor) => {
       x: textPoint.x,
       y: -textPoint.y,
       'text-anchor': textanchor,
-      transform: 'scale(1, -1)'
+      transform: textTransform(mirroredTextPosition, newModelPoint)
     },
     children: el.children,
     text: str,
@@ -504,5 +525,6 @@ export const text = Object.freeze({
   moveText,
   replaceText,
   rotateText,
-  setContentEditableText
+  setContentEditableText,
+  textTransform
 })

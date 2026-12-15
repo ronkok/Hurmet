@@ -2435,6 +2435,8 @@ text  [_x_, _y_], "_string_"<span class="optional">, position</span>
   _position_ can be "above", "below", "middle", "left", "right", "aboveleft",
   "aboveright", "belowleft", or "belowright". The default is "middle".
   "leaderleft" and "leaderright" write the first line of text level with the point.
+  "vertical" writes the text centered on the point and turned 90° counterclockwise,
+  so it reads from the bottom up.
 
   The string can be styled with Markdown inline styles: \__italic_\_, \*\***bold**\*\*,
   \``code`\`, `~`~subscript~`~`, `^`^superscript^`^`, and `~~`~~strikethrough~~`~~`.
