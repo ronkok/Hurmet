@@ -144,6 +144,18 @@ const isOrphan = (nextElement, attrs) => {
           attrs.tocAdjustment < imageBottom - attrs.pageTop)
 }
 
+const isListOrphan = (list, bottom, attrs) => {
+  // Does the list overflow the page with fewer than two of its items on this page?
+  const yMax = attrs.pageTop + attrs.pageHeight - attrs.headerHeight -
+               attrs.ftNote.pageNotesHeight - attrs.ftNote.elemNotesHeight -
+               attrs.tocAdjustment
+  if (bottom <= yMax) { return false } // The whole list fits.
+  const items = list.children
+  if (items.length === 0) { return false }
+  const secondItem = items[Math.min(1, items.length - 1)]
+  return secondItem.getBoundingClientRect().bottom > yMax
+}
+
 const populatePage = (startElement, endElement, header, destination, attrs) => {
   // Create a page in `print-div` and populate it with elements.
   const page = document.createDocumentFragment()
@@ -261,7 +273,10 @@ const turnThePage = (topElement, attrs, editor) => {
   attrs.pageTopOffset = attrs.pageBottomOffset
   attrs.pageBottomChild = -1
   attrs.pageBottomOffset = 0
-  return [topElement, null]
+  // A content element that starts the new page is part of that page.
+  // A page break is not, so a page that begins with one starts empty.
+  const isEmpty = !topElement || topElement.classList.contains("page-break")
+  return [topElement, isEmpty ? null : topElement]
 }
 
 const containsPageBreak = element => {
@@ -276,7 +291,8 @@ export function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (child.classList.contains("page-break")) {
-        populatePage(startElement, endElement, header, destination, attrs)
+        // Skip the current page if it is empty, e.g. two page breaks in a row.
+        if (endElement) { populatePage(startElement, endElement, header, destination, attrs) }
         ;[startElement, endElement] = turnThePage(child, attrs, editor)
         continue
       }
@@ -296,18 +312,22 @@ export function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
       // Find out if child contains any footnotes.
       getElementFootnoteData(child, attrs, ctx)
 
-      if (child.tagName === "H1" && rect.top - attrs.pageTop > 0.75 * attrs.pageHeight) {
+      // The first three checks start a new page, so they apply only to a page
+      // that already holds something (endElement is non-null).
+      if (endElement && child.tagName === "H1" &&
+          rect.top - attrs.pageTop > 0.75 * attrs.pageHeight) {
         // Prevent an H1 heading near the bottom of the page. Start a new page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor)
 
-      } else if (headsRegEx.test(child.tagName) && isOrphan(nextElement, attrs)) {
+      } else if (endElement && headsRegEx.test(child.tagName) &&
+                 isOrphan(nextElement, attrs)) {
         // Prevent a heading directly above an orphan. Start a new page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor)
 
-      } else if ((child.tagName === "OL" || child.tagName === "UL") &&
-                  rect.botton - attrs.pageTop < 32) {
+      } else if (endElement && (child.tagName === "OL" || child.tagName === "UL") &&
+                 isListOrphan(child, bottom, attrs)) {
         // Prevent a list orphan. Insist on more than one item on a page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor)
@@ -344,6 +364,11 @@ export function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
           populatePage(startElement, child, header, destination, attrs)
           ;[startElement, endElement] = turnThePage(child, attrs, editor)
         }
+
+      } else if (!endElement) {
+        // The page is empty and this element is taller than a whole page.
+        // Put it on this page by itself rather than print an empty page.
+        endElement = child
 
       } else {
         // Wrap up the current page and start a new page.
