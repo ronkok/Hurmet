@@ -526,6 +526,26 @@ export const sketchCss = `
   /* Optional: adjust padding as needed */
 }
 
+/* Edit | Lengthen: a disclosure that opens its commands in place. */
+/* A summary inherits the page's font, but the buttons get the browser's
+   button font (Arial in Chromium), so name it to match them. */
+.menu-details summary {
+  margin: 0.15em 0;
+  font-family: Arial, sans-serif;
+  font-size: 12pt;
+  color: #222;
+  cursor: pointer;
+}
+
+.menu-details summary:hover {
+  background: #e6f2ff;
+  color: #0078d7;
+}
+
+.menu-details .menu-btn {
+  padding-left: 1.2em;
+}
+
 .menu-dropdown .menu-btn .key-hint {
   font-size: 0.8em;
   color: #888;
@@ -1173,6 +1193,14 @@ export const sketchHtml = `
             <button class="menu-btn" data-menu="isoTop">…to Isometric Top</button>
             <button class="menu-btn" data-menu="isoRight">…to Isometric Right</button>
             <button class="menu-btn" data-menu="isoLeft">…to Isometric Left</button>
+            <details class="menu-details">
+              <summary title="Lengthen all selected lines by the value in the input box.&#10;Write a negative number to shorten.">Lengthen</summary>
+              <button class="menu-btn" data-menu="lengthenLeft">left end(s)</button>
+              <button class="menu-btn" data-menu="lengthenRight">right end(s)</button>
+              <button class="menu-btn" data-menu="lengthenUpper">upper end(s)</button>
+              <button class="menu-btn" data-menu="lengthenLower">lower end(s)</button>
+              <button class="menu-btn" data-menu="lengthenBoth">both ends</button>
+            </details>
             <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
             <hr class="menu-separator">
             <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
