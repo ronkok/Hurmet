@@ -11,6 +11,7 @@ import { joinTool } from './joinTool.js'
 import { moveTool } from './moveTool.js'
 import { multiClickTool, arcTool } from './multiClickTool.js'
 import { dimensionTool } from './dimensionTool.js'
+import { measureAreaTool } from './measureAreaTool.js'
 import { pan } from './pan.js'
 import { freehandTool } from './freehandTool.js'
 import { selectTool } from './selectTool.js'
@@ -231,7 +232,6 @@ const eventLoopBody = function*() {
           break
         }
         case 'rotate':
-        case 'extend':
         case 'resize':
         case 'angular-array':
         case 'fillet':
@@ -422,7 +422,8 @@ const eventLoopBody = function*() {
           multiClickTool.createTempElement(event, appState, domRefs, dwg)
           lastTapTime = Date.now()
           while (event = yield) {
-            event.preventDefault()
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault() }
             if (event.type === 'pointerup') {
               const currentTime = Date.now()
               if (currentTime - lastTapTime > 300) {
@@ -449,13 +450,40 @@ const eventLoopBody = function*() {
           }
           break
         }
+        case 'measure-area': {
+          // Multi-click. Finish with a double click or a click on the first point.
+          // Abort with a tool change.
+          measureAreaTool.createTempElement(event, appState, domRefs, dwg)
+          lastTapTime = Date.now()
+          while (event = yield) {
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault() }
+            if (event.type === 'pointerup') {
+              const currentTime = Date.now()
+              if (currentTime - lastTapTime > 300) {
+                if (measureAreaTool.addPoint(event, appState, domRefs, dwg)) { break }
+                lastTapTime = currentTime
+              } else {
+                measureAreaTool.finalize(appState, dwg, domRefs)
+                break
+              }
+            } else if (event.type === 'pointermove') {
+              measureAreaTool.update(event, appState, domRefs, dwg)
+            } else if (event.type === 'keydown' || event.type === 'toolswitch') {
+              const mustBreak = menuListeners.handleKeyDown(event, document, appState, domRefs, dwg, measureAreaTool)
+              if (mustBreak) { break }
+            }
+          }
+          break
+        }
         case 'dimension': {
           // Multi-click action. Finalize with double click. Abort with a tool change.
           dimensionTool.initiate(event, appState, domRefs, dwg)
           dimensionTool.addPoint(event, appState, domRefs, dwg)
           lastTapTime = Date.now()
           while (event = yield) {
-            event.preventDefault()
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault() }
             if (event.type === 'pointerup') {
               const currentTime = Date.now()
               if (currentTime - lastTapTime > 300) {

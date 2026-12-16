@@ -757,12 +757,14 @@ export const sketchHtml = `
               </svg>
               <span class="key-hint">D</span>
             </button>
-            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
-              <svg width="32" height="32" viewBox="-1 -1 18 18">
-                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
-                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
-                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
+            <button type="button" class="palette-btn" title="Measure area&#10;Multi-click. Double-click to finalize." data-tool="measure-area" data-key="">
+              <svg width="32" height="32" viewBox="0 0 32 32">
+                <defs><clipPath id="measure-area-icon-clip"><path d="M15 8 H24 V24 H8 V15 Z"/></clipPath></defs>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="#f5f5f5"/>
+                <path d="M-26 32 L6 0 M-21 32 L11 0 M-16 32 L16 0 M-11 32 L21 0 M-6 32 L26 0 M-1 32 L31 0 M4 32 L36 0 M9 32 L41 0 M14 32 L46 0 M19 32 L51 0 M24 32 L56 0 M29 32 L61 0" stroke="#222" stroke-width="1" clip-path="url(#measure-area-icon-clip)"/>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="none" stroke="#222" stroke-width="2" stroke-linejoin="round"/>
               </svg>
+              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Line&#10;Click-click" data-tool="line" data-key="L">
               <svg width="32" height="32" viewBox="0 0 32 32">
@@ -898,12 +900,12 @@ export const sketchHtml = `
               </svg>
               <span class="key-hint"></span>
             </button>
-            <button type="button" class="palette-btn" title="Lengthen|Shorten&#10;Write a distance and click on a line" data-tool="extend" data-key="">
-              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="2" y1="24" x2="17" y2="9" stroke="#000" stroke-width="2" />
-                <line x1="17" y1="9" x2="22" y2="4" stroke="#00e676" stroke-width="2" />
+            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
+              <svg width="32" height="32" viewBox="-1 -1 18 18">
+                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
+                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
+                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
               </svg>
-              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Erase Line Segment&#10;Click" data-tool="erase" data-key="">
               <svg width="24" height="24" viewBox="0 0 20 20">

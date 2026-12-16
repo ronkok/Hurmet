@@ -13,7 +13,7 @@ import { getSnapHit } from './snap.js'
 // Tools whose clicks place points. Tools whose clicks pick an element are left out.
 const eligibleTools = new Set([
   'line', 'rect', 'oval', 'polygon', 'polyline', 'arrow', 'arc', 'dimension', 'text',
-  'measure', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
+  'measure', 'measure-area', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
 ])
 
 let markerNode = null
