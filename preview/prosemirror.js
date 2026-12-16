@@ -37547,6 +37547,18 @@ const isOrphan = (nextElement, attrs) => {
           attrs.tocAdjustment < imageBottom - attrs.pageTop)
 };
 
+const isListOrphan = (list, bottom, attrs) => {
+  // Does the list overflow the page with fewer than two of its items on this page?
+  const yMax = attrs.pageTop + attrs.pageHeight - attrs.headerHeight -
+               attrs.ftNote.pageNotesHeight - attrs.ftNote.elemNotesHeight -
+               attrs.tocAdjustment;
+  if (bottom <= yMax) { return false } // The whole list fits.
+  const items = list.children;
+  if (items.length === 0) { return false }
+  const secondItem = items[Math.min(1, items.length - 1)];
+  return secondItem.getBoundingClientRect().bottom > yMax
+};
+
 const populatePage = (startElement, endElement, header, destination, attrs) => {
   // Create a page in `print-div` and populate it with elements.
   const page = document.createDocumentFragment();
@@ -37664,7 +37676,10 @@ const turnThePage = (topElement, attrs, editor) => {
   attrs.pageTopOffset = attrs.pageBottomOffset;
   attrs.pageBottomChild = -1;
   attrs.pageBottomOffset = 0;
-  return [topElement, null]
+  // A content element that starts the new page is part of that page.
+  // A page break is not, so a page that begins with one starts empty.
+  const isEmpty = !topElement || topElement.classList.contains("page-break");
+  return [topElement, isEmpty ? null : topElement]
 };
 
 const containsPageBreak = element => {
@@ -37679,8 +37694,9 @@ function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (child.classList.contains("page-break")) {
-        populatePage(startElement, endElement, header, destination, attrs)
-        ;[startElement, endElement] = turnThePage(child, attrs, editor);
+        // Skip the current page if it is empty, e.g. two page breaks in a row.
+        if (endElement) { populatePage(startElement, endElement, header, destination, attrs); }
+[startElement, endElement] = turnThePage(child, attrs, editor);
         continue
       }
       const bottom = bottomOf(child);
@@ -37699,18 +37715,22 @@ function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
       // Find out if child contains any footnotes.
       getElementFootnoteData(child, attrs, ctx);
 
-      if (child.tagName === "H1" && rect.top - attrs.pageTop > 0.75 * attrs.pageHeight) {
+      // The first three checks start a new page, so they apply only to a page
+      // that already holds something (endElement is non-null).
+      if (endElement && child.tagName === "H1" &&
+          rect.top - attrs.pageTop > 0.75 * attrs.pageHeight) {
         // Prevent an H1 heading near the bottom of the page. Start a new page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor);
 
-      } else if (headsRegEx.test(child.tagName) && isOrphan(nextElement, attrs)) {
+      } else if (endElement && headsRegEx.test(child.tagName) &&
+                 isOrphan(nextElement, attrs)) {
         // Prevent a heading directly above an orphan. Start a new page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor);
 
-      } else if ((child.tagName === "OL" || child.tagName === "UL") &&
-                  rect.botton - attrs.pageTop < 32) {
+      } else if (endElement && (child.tagName === "OL" || child.tagName === "UL") &&
+                 isListOrphan(child, bottom, attrs)) {
         // Prevent a list orphan. Insist on more than one item on a page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor);
@@ -37747,6 +37767,11 @@ function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
           populatePage(startElement, child, header, destination, attrs)
           ;[startElement, endElement] = turnThePage(child, attrs, editor);
         }
+
+      } else if (!endElement) {
+        // The page is empty and this element is taller than a whole page.
+        // Put it on this page by itself rather than print an empty page.
+        endElement = child;
 
       } else {
         // Wrap up the current page and start a new page.
@@ -63298,6 +63323,109 @@ const isometric = (face, appState, domRefs, dwg) => {
   return null
 };
 
+// --- Edit | Lengthen ------------------------------------------------------
+
+// Lines whose ends differ by less than this, in x or y, count as vertical or
+// horizontal, so they have no left/right or upper/lower end.
+const lengthenTolerance = 1e-9;
+
+// The new attrs for a line, lengthened by `len` at `end`, or null if the line
+// has no such end, or undefined if shortening would make it vanish or reverse.
+// The model is y-up, so the upper end has the larger y.
+const lengthenLine = (attrs, end, len) => {
+  const { x1, y1, x2, y2 } = attrs;
+  const lineLength = Math.hypot(x2 - x1, y2 - y1);
+  if (lineLength === 0) { return null }
+  const ux = (x2 - x1) / lineLength;
+  const uy = (y2 - y1) / lineLength;
+  let move1 = false;
+  let move2 = false;
+  switch (end) {
+    case 'left':
+    case 'right': {
+      if (Math.abs(x2 - x1) < lengthenTolerance) { return null }
+      const firstIsLeft = x1 < x2;
+      move1 = (end === 'left') === firstIsLeft;
+      move2 = !move1;
+      break
+    }
+    case 'upper':
+    case 'lower': {
+      if (Math.abs(y2 - y1) < lengthenTolerance) { return null }
+      const firstIsLower = y1 < y2;
+      move1 = (end === 'lower') === firstIsLower;
+      move2 = !move1;
+      break
+    }
+    case 'both':
+      move1 = true;
+      move2 = true;
+      break
+  }
+  const newLength = lineLength + (move1 && move2 ? 2 * len : len);
+  if (newLength <= lengthenTolerance) { return undefined }
+  const newAttrs = { x1, y1, x2, y2 };
+  if (move1) { newAttrs.x1 = x1 - ux * len; newAttrs.y1 = y1 - uy * len; }
+  if (move2) { newAttrs.x2 = x2 + ux * len; newAttrs.y2 = y2 + uy * len; }
+  return newAttrs
+};
+
+// The new attrs for an axis-aligned rect. "Both ends" means both ends of its
+// longer direction. Returns undefined if shortening would make it vanish.
+const lengthenRect = (attrs, end, len) => {
+  let { x, y, width, height } = attrs;
+  if (end === 'both') { end = width >= height ? 'leftRight' : 'upperLower'; }
+  switch (end) {
+    case 'left': x -= len; width += len; break
+    case 'right': width += len; break
+    case 'upper': height += len; break
+    case 'lower': y -= len; height += len; break
+    case 'leftRight': x -= len; width += 2 * len; break
+    case 'upperLower': y -= len; height += 2 * len; break
+  }
+  if (width <= lengthenTolerance || height <= lengthenTolerance) { return undefined }
+  return { x, y, width, height }
+};
+
+// Lengthen (or, for a negative length, shorten) the selected lines and rects at
+// `end`: left, right, upper, lower, or both. Other elements are ignored, and so
+// are the lines of dimension strings, arrows, and labeled dots.
+const lengthen = (end, appState, domRefs, dwg) => {
+  const len = utils.readLength(domRefs.inputBox.textContent, appState);
+  if (isNaN(len)) {
+    alert("Write a valid length into the input box.");
+    return null
+  }
+  if (len === 0) { return null }
+  let numChanged = 0;
+  let numTooShort = 0;
+  appState.selection.forEach(el => {
+    if (groups.isLeafGroupMember(el)) { return }
+    let newAttrs = null;
+    if (el.tag === 'line') {
+      newAttrs = lengthenLine(el.attrs, end, len);
+    } else if (el.tag === 'rect') {
+      newAttrs = lengthenRect(el.attrs, end, len);
+    }
+    if (newAttrs === undefined) {
+      numTooShort += 1;
+    } else if (newAttrs) {
+      dwgMgr.reviseAttributesOfChild(dwg, el.attrs.id, newAttrs);
+      numChanged += 1;
+    }
+  });
+  if (numChanged > 0) {
+    // A resize handle would still mark a rect's or line's old corners.
+    dwgMgr.clearTempElements(dwg);
+    recordHistory(null, dwg);
+    rebuildIntersectPoints(dwg);
+  }
+  if (numTooShort > 0) {
+    alert(`${numTooShort} element${numTooShort > 1 ? 's were' : ' was'} too short to shorten by that much, and ${numTooShort > 1 ? 'were' : 'was'} left as ${numTooShort > 1 ? 'they were' : 'it was'}.`);
+  }
+  return null
+};
+
 // --- Shape Library… dialog -----------------------------------------------
 
 const renderEmptyRow = (container, message) => {
@@ -63542,6 +63670,21 @@ const actions = Object.freeze({
     },
     isoRight(appState, domRefs, dwg) {
       return isometric('right', appState, domRefs, dwg)
+    },
+    lengthenLeft(appState, domRefs, dwg) {
+      return lengthen('left', appState, domRefs, dwg)
+    },
+    lengthenRight(appState, domRefs, dwg) {
+      return lengthen('right', appState, domRefs, dwg)
+    },
+    lengthenUpper(appState, domRefs, dwg) {
+      return lengthen('upper', appState, domRefs, dwg)
+    },
+    lengthenLower(appState, domRefs, dwg) {
+      return lengthen('lower', appState, domRefs, dwg)
+    },
+    lengthenBoth(appState, domRefs, dwg) {
+      return lengthen('both', appState, domRefs, dwg)
     },
     editElement(appState, domRefs, dwg) {
       if (appState.selection.length === 0) {
@@ -63823,7 +63966,7 @@ const zoomToWindow = (appState, domRefs, zoomWindow) => {
 
 // Click-click tools like line, rectangle, oval, text, and measure.
 
-const createElement$1 = (modelPoint, appState, dwg) => {
+const createElement$2 = (modelPoint, appState, dwg) => {
   switch (appState.tool) {
     case 'line': {
       const args = [[modelPoint.x, modelPoint.y], [modelPoint.x, modelPoint.y]];
@@ -64039,7 +64182,7 @@ const clickClickTool = Object.freeze({
   createTempElement(event, appState, domRefs, dwg) {
     // Create the temporary rubber band element
     const modelPoint = adjustForSnapAndLock(event, appState, dwg);
-    const element = createElement$1(modelPoint, appState);
+    const element = createElement$2(modelPoint, appState);
     utils.clearMeasurement(domRefs);
     dwgMgr.pushTemp(dwg, element);
   },
@@ -65460,6 +65603,125 @@ const singleClickPreview = Object.freeze({
   hide: removePreview
 });
 
+// The Measure Area tool. Multi-click the corners of a polygon. The rubber band
+// always runs back to the first point. Click the first point again, or
+// double-click, to finish. The area is then written into the input box, e.g.
+//   Area = 12.5 ft² = 1,800 inch²
+// Nothing is added to the drawing or to the undo history.
+
+// For each sketch unit: [factor, label] pairs. A factor converts an area in
+// model units² (ft-in model units are inches) to the labeled unit.
+const areaUnits = {
+  px: [[1, "px²"]],
+  pt: [[1, "pt²"]],
+  in: [[1, "inch²"], [1 / 144, "ft²"]],
+  ft: [[1, "ft²"], [144, "inch²"]],
+  'ft-in': [[1 / 144, "ft²"], [1, "inch²"]],
+  mile: [[1, "mile²"], [640, "acre"]],
+  mm: [[1, "mm²"], [1e-6, "m²"]],
+  cm: [[1, "cm²"], [1e-4, "m²"]],
+  m: [[1, "m²"], [1e6, "mm²"]],
+  km: [[1, "km²"], [100, "ha"]]
+};
+
+// format.js writes Hurmet's TeX, e.g. 1{,}500, so convert it to plain text,
+// as dimensionLabel in elementObject.js does.
+const formatNum = (num, appState) => formatFloat(num, appState.roundingSpec, appState.decimalFormat)
+  .replace(/{,}/g, ",").replace(/\\/g, "");
+
+const areaText = (area, appState) => {
+  const units = areaUnits[appState.unit] || [[1, appState.unit + "²"]];
+  return "Area = " + units.map(([factor, label]) => {
+    return `${formatNum(area * factor, appState)} ${label}`
+  }).join(" = ")
+};
+
+// Shoelace formula.
+const polygonArea = points => {
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const q = points[(i + 1) % points.length];
+    sum += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(sum) / 2
+};
+
+// The rubber band runs through the clicked points, then the cursor, then back
+// to the first point.
+const shapeD = (points, cursor) => {
+  const pts = cursor ? [...points, cursor] : points;
+  return "M " + pts.map(p => `${p.x} ${p.y}`).join(" L ") + " Z"
+};
+
+const createElement$1 = modelPoint => ({
+  tag: 'path',
+  attrs: {
+    d: shapeD([modelPoint], null),
+    fill: "#0074D9",
+    'fill-opacity': 0.12,
+    stroke: "#0074D9",
+    'stroke-width': '1.5px',
+    'stroke-dasharray': "4,2"
+  },
+  // points holds the clicked points. snap.js reads the last one as the
+  // anchor for a lock and for the Local Δx, Δy readout.
+  points: [{ x: modelPoint.x, y: modelPoint.y, r: 0 }],
+  firstPoint: { x: modelPoint.x, y: modelPoint.y }
+});
+
+const isAreaText = str => /^Area = /.test(str.trim());
+
+const measureAreaTool = {
+  createTempElement(event, appState, domRefs, dwg) {
+    const modelPoint = adjustForSnapAndLock(event, appState, dwg);
+    if (isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = ""; }
+    dwgMgr.pushTemp(dwg, createElement$1(modelPoint));
+  },
+  update(event, appState, domRefs, dwg) {
+    const modelPoint = adjustForSnapAndLock(event, appState, dwg);
+    const element = dwgMgr.popRubberBand(dwg, appState);
+    element.attrs.d = shapeD(element.points, modelPoint);
+    dwgMgr.pushTemp(dwg, element);
+    utils.updateLocalCoords(domRefs, element.points.at(-1), modelPoint, appState);
+  },
+  // Add a clicked point. Return true if the click closed the polygon.
+  addPoint(event, appState, domRefs, dwg) {
+    const modelPoint = adjustForSnapAndLock(event, appState, dwg);
+    const element = dwgMgr.popRubberBand(dwg, appState);
+    const first = element.points[0];
+    // The temporary shape offers no snap points, so accept a click within
+    // the snap distance (10 screen pixels) of the first point.
+    const closeDistance = 10 / (appState.scaleFactor * appState.zoom);
+    if (element.points.length > 2 &&
+        Math.hypot(modelPoint.x - first.x, modelPoint.y - first.y) <= closeDistance) {
+      this.writeArea(element.points, appState, domRefs);
+      return true
+    }
+    const last = element.points.at(-1);
+    if (modelPoint.x !== last.x || modelPoint.y !== last.y) {
+      element.points.push({ x: modelPoint.x, y: modelPoint.y, r: 0 });
+    }
+    element.attrs.d = shapeD(element.points, null);
+    dwgMgr.pushTemp(dwg, element);
+    return false
+  },
+  finalize(appState, dwg, domRefs) {
+    // A double-click. Its two clicks have already added the final point.
+    const element = dwgMgr.popRubberBand(dwg, appState);
+    if (element) { this.writeArea(element.points, appState, domRefs); }
+  },
+  writeArea(points, appState, domRefs) {
+    utils.clearLocalCoords(domRefs);
+    if (points.length < 3) { return }
+    domRefs.inputBox.textContent = areaText(polygonArea(points), appState);
+  },
+  cancel(domRefs, dwg, appState) {
+    utils.clearLocalCoords(domRefs);
+    dwgMgr.popRubberBand(dwg, appState);
+  }
+};
+
 // Event listeners and handlers for menus and palettes.
 
 function flashButton(btn) {
@@ -65568,15 +65830,15 @@ function cancelSnapAndLock(appState) {
   appState.lock = 'unlock';
 }
 
-const circleCursors = ['offset', 'erase', 'reference', 'trim', 'extend', 'chamfer', 'fillet', 'join'];
+const circleCursors = ['offset', 'erase', 'reference', 'trim', 'chamfer', 'fillet', 'join'];
 
 // Switching to any of these tools starts a fresh drawing/editing operation
 // that shouldn't inherit a leftover selection, temporary-layer content
 // (dimension points, trim reference line, resize handles), or local-coord
 // display from whatever was active before. See clearTempAndSelection in workingState.js.
 const toolsThatClearWorkingState = [
-  'measure', 'image', 'line', 'polyline', 'rect', 'oval', 'polygon', 'library',
-  'arrow', 'dimension', 'text', 'trim', 'join', 'fillet', 'extend', 'erase'
+  'measure', 'measure-area', 'image', 'line', 'polyline', 'rect', 'oval', 'polygon', 'library',
+  'arrow', 'dimension', 'text', 'trim', 'join', 'fillet', 'erase'
 ];
 
 const dashFromType = {
@@ -65594,7 +65856,7 @@ const linecapFromType = {
   border: 'butt'
 };
 
-const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'extend', 'angular-array', 'resize', 'image'];
+const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'angular-array', 'resize', 'image'];
 
 const init$1 = (document, appState, domRefs, dwg) => {
   
@@ -65653,7 +65915,8 @@ const init$1 = (document, appState, domRefs, dwg) => {
           domRefs.cancelButton.classList.remove('visible');
           domRefs.okButton.classList.remove('visible');  
         }
-        domRefs.inputBox.textContent = '';
+        // Keep a Measure Area result until the next area measurement starts.
+        if (!isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = ''; }
         domRefs.inputBox.blur();
       }
       if (!domRefs.okButton.classList.contains('visible')) {
@@ -66131,7 +66394,8 @@ const handleKeyDown = (event, document, appState, domRefs, dwg, tool = null) => 
       .find(btn => (btn.getAttribute('data-key') || '').toLowerCase() === event.key.toLowerCase());
     toolBtn.click();
     if (appState.tool !== previousTool && appState.tool !== 'text') {
-      inputBox.textContent = '';
+      // Keep a Measure Area result, as a palette button click does.
+      if (!isAreaText(inputBox.textContent)) { inputBox.textContent = ''; }
       inputBox.blur();
     }
     if (appState.tool !== previousTool) {
@@ -66689,83 +66953,6 @@ const clickTool = Object.freeze({
         resizeHandle.refresh(appState, dwg);
         break
       }
-      case 'extend': {
-          const modelPoint = adjustForSnapAndLock(event, appState, dwg);
-          const [element, segment] = nearestElementAndSegment(modelPoint, appState, dwg);
-          if (element) {
-            switch(element.tag) {
-              case 'circle':
-              case 'ellipse':
-              case 'rect':
-              case 'polygon':
-              case 'text':
-                // Do nothing. We don't extend these types.
-                break
-              case 'line': {
-                // Determine which end to extend based on proximity to modelPoint.
-                const distToStart = utils.distance(modelPoint, { x: segment.x1, y: segment.y1 });
-                const distToEnd = utils.distance(modelPoint, { x: segment.x2, y: segment.y2 });
-                let newAttrs = {};
-                // Extend by measurement[0]. Positve = lengthen, negative = shorten.
-                const extendBy = measurement[0] || 0;
-                if (distToStart < distToEnd) {
-                  // Extend the start point.
-                  const lineAngle = Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1);
-                  const newX1 = segment.x1 - extendBy * Math.cos(lineAngle);
-                  const newY1 = segment.y1 - extendBy * Math.sin(lineAngle);
-                  newAttrs = { x1: newX1, y1: newY1 };
-                } else {
-                  // Extend the end point.
-                  const lineAngle = Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1);
-                  const newX2 = segment.x2 + extendBy * Math.cos(lineAngle);
-                  const newY2 = segment.y2 + extendBy * Math.sin(lineAngle);
-                  newAttrs = { x2: newX2, y2: newY2 };
-                }
-                dwgMgr.reviseAttributesOfChild(dwg, element.attrs.id, newAttrs);
-                recordHistory(null, dwg);
-                rebuildIntersectPoints(dwg);
-                break
-              }
-              case 'path': {
-                if (element.attrs['data-freehand']) {
-                  alert("Extend is not supported for freehand strokes.");
-                  break
-                }
-                // Extend the nearest path endpoint.
-                if (!element.points || element.points.length < 2) { break }
-                const startPt = element.points[0];
-                const endPt = element.points[element.points.length - 1];
-                const distToStart = utils.distance(modelPoint, startPt);
-                const distToEnd = utils.distance(modelPoint, endPt);
-                const extendBy = measurement[0] || 0;
-                let newPoints = structuredClone(element.points);
-                if (distToStart < distToEnd) {
-                  // Extend the start point.
-                  const nextPt = element.points[1];
-                  const lineAngle = Math.atan2(nextPt.y - startPt.y, nextPt.x - startPt.x);
-                  const newX = startPt.x - extendBy * Math.cos(lineAngle);
-                  const newY = startPt.y - extendBy * Math.sin(lineAngle);
-                  newPoints[0] = { x: newX, y: newY, r: 0 };
-                } else {
-                  // Extend the end point.
-                  const prevPt = element.points[element.points.length - 2];
-                  const lineAngle = Math.atan2(endPt.y - prevPt.y, endPt.x - prevPt.x);
-                  const newX = endPt.x + extendBy * Math.cos(lineAngle);
-                  const newY = endPt.y + extendBy * Math.sin(lineAngle);
-                  newPoints[newPoints.length - 1] = { x: newX, y: newY, r: 0 };
-                }
-                const newD = utils.pointsToD(newPoints);
-                dwgMgr.reviseAttributesOfChild(dwg, element.attrs.id, { d: newD }, newPoints);
-                recordHistory(null, dwg);
-                rebuildIntersectPoints(dwg);
-                break
-              }
-              default:
-                console.log('Extend is only supported for lines and paths right now.');
-                return
-            }
-          }
-        }
       case 'fillet': {
         const modelPoint = adjustForSnapAndLock(event, appState, dwg);
         const [element] = nearestElementAndSegment(modelPoint, appState, dwg);
@@ -69884,7 +70071,7 @@ const eraseSegment = (event, appState, dwg) => {
 // Tools whose clicks place points. Tools whose clicks pick an element are left out.
 const eligibleTools = new Set([
   'line', 'rect', 'oval', 'polygon', 'polyline', 'arrow', 'arc', 'dimension', 'text',
-  'measure', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
+  'measure', 'measure-area', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
 ]);
 
 let markerNode = null;
@@ -70249,7 +70436,7 @@ const sketchCss = `
   padding: 0.3em 0.5em;
 }
 .menu-edit {
-  min-width: 150px;
+  min-width: 170px;
 }
 
 /* A thin line between groups of menu buttons. */
@@ -70492,6 +70679,26 @@ const sketchCss = `
   /* Optional: adjust padding as needed */
 }
 
+/* Edit | Lengthen: a disclosure that opens its commands in place. */
+/* A summary inherits the page's font, but the buttons get the browser's
+   button font (Arial in Chromium), so name it to match them. */
+.menu-details summary {
+  margin: 0.15em 0;
+  font-family: Arial, sans-serif;
+  font-size: 12pt;
+  color: #222;
+  cursor: pointer;
+}
+
+.menu-details summary:hover {
+  background: #e6f2ff;
+  color: #0078d7;
+}
+
+.menu-details .menu-btn {
+  padding-left: 1.2em;
+}
+
 .menu-dropdown .menu-btn .key-hint {
   font-size: 0.8em;
   color: #888;
@@ -70723,12 +70930,14 @@ const sketchHtml = `
               </svg>
               <span class="key-hint">D</span>
             </button>
-            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
-              <svg width="32" height="32" viewBox="-1 -1 18 18">
-                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
-                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
-                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
+            <button type="button" class="palette-btn" title="Measure area&#10;Multi-click. Double-click to finalize." data-tool="measure-area" data-key="">
+              <svg width="32" height="32" viewBox="0 0 32 32">
+                <defs><clipPath id="measure-area-icon-clip"><path d="M15 8 H24 V24 H8 V15 Z"/></clipPath></defs>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="#f5f5f5"/>
+                <path d="M-26 32 L6 0 M-21 32 L11 0 M-16 32 L16 0 M-11 32 L21 0 M-6 32 L26 0 M-1 32 L31 0 M4 32 L36 0 M9 32 L41 0 M14 32 L46 0 M19 32 L51 0 M24 32 L56 0 M29 32 L61 0" stroke="#222" stroke-width="1" clip-path="url(#measure-area-icon-clip)"/>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="none" stroke="#222" stroke-width="2" stroke-linejoin="round"/>
               </svg>
+              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Line&#10;Click-click" data-tool="line" data-key="L">
               <svg width="32" height="32" viewBox="0 0 32 32">
@@ -70864,12 +71073,12 @@ const sketchHtml = `
               </svg>
               <span class="key-hint"></span>
             </button>
-            <button type="button" class="palette-btn" title="Lengthen|Shorten&#10;Write a distance and click on a line" data-tool="extend" data-key="">
-              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="2" y1="24" x2="17" y2="9" stroke="#000" stroke-width="2" />
-                <line x1="17" y1="9" x2="22" y2="4" stroke="#00e676" stroke-width="2" />
+            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
+              <svg width="32" height="32" viewBox="-1 -1 18 18">
+                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
+                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
+                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
               </svg>
-              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Erase Line Segment&#10;Click" data-tool="erase" data-key="">
               <svg width="24" height="24" viewBox="0 0 20 20">
@@ -71125,28 +71334,6 @@ const sketchHtml = `
             </div>
           </div>
         </div>
-        <div id="edit-menu" class="menu-section"><!--Edit-->
-          <button type="button" class="menu-heading">
-            Edit <span class="menu-caret">&#9660;</span>
-          </button>
-          <div class="menu-dropdown menu-edit">
-            <button class="menu-btn" data-menu="group">Group</button>
-            <button class="menu-btn" data-menu="ungroup">Ungroup</button>
-            <button class="menu-btn" data-menu="moveToFront">Move to front</button>
-            <button class="menu-btn" data-menu="moveToBack">Move to back</button>
-            <button class="menu-btn" data-menu="isoTop">…to Isometric Top</button>
-            <button class="menu-btn" data-menu="isoRight">…to Isometric Right</button>
-            <button class="menu-btn" data-menu="isoLeft">…to Isometric Left</button>
-            <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
-            <hr class="menu-separator">
-            <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
-            <button class="menu-btn keyed" data-menu="redo" title="Redo the last change that was undone.">Redo<span class="shortcut">Ctrl Y</span></button>
-            <button class="menu-btn keyed" data-menu="cut" title="Copy the selected shapes to the clipboard, then delete them.">Cut<span class="shortcut">Ctrl X</span></button>
-            <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
-            <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
-            <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
-          </div>
-        </div>
         <div id="zoom-menu" class="menu-section"><!--Zoom-->
           <button type="button" class="menu-heading">
             Zoom <span class="menu-caret">&#9660;</span>
@@ -71159,6 +71346,39 @@ const sketchHtml = `
             <button class="menu-btn" data-menu="extents">Extents</button>
             <button class="menu-btn" data-menu="selection">Selection</button>
             <button class="menu-btn" data-menu="previous">Previous</button>
+          </div>
+        </div>
+        <div id="edit-menu" class="menu-section"><!--Edit-->
+          <button type="button" class="menu-heading">
+            Edit <span class="menu-caret">&#9660;</span>
+          </button>
+          <div class="menu-dropdown menu-edit">
+            <button class="menu-btn" data-menu="group">Group</button>
+            <button class="menu-btn" data-menu="ungroup">Ungroup</button>
+            <button class="menu-btn" data-menu="moveToFront">Move to front</button>
+            <button class="menu-btn" data-menu="moveToBack">Move to back</button>
+            <details class="menu-details">
+              <summary>Transform</summary>
+              <button class="menu-btn" data-menu="isoTop">into Isometric Top</button>
+              <button class="menu-btn" data-menu="isoRight">into Isometric Right</button>
+              <button class="menu-btn" data-menu="isoLeft">into Isometric Left</button>
+            </details>
+            <details class="menu-details">
+              <summary title="Lengthen all selected lines by the value in the input box.&#10;Write a negative number to shorten.">Lengthen</summary>
+              <button class="menu-btn" data-menu="lengthenLeft">left end(s)</button>
+              <button class="menu-btn" data-menu="lengthenRight">right end(s)</button>
+              <button class="menu-btn" data-menu="lengthenUpper">upper end(s)</button>
+              <button class="menu-btn" data-menu="lengthenLower">lower end(s)</button>
+              <button class="menu-btn" data-menu="lengthenBoth">both ends</button>
+            </details>
+            <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
+            <hr class="menu-separator">
+            <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
+            <button class="menu-btn keyed" data-menu="redo" title="Redo the last change that was undone.">Redo<span class="shortcut">Ctrl Y</span></button>
+            <button class="menu-btn keyed" data-menu="cut" title="Copy the selected shapes to the clipboard, then delete them.">Cut<span class="shortcut">Ctrl X</span></button>
+            <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
+            <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
+            <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
           </div>
         </div>
         <div class="menu-section"><!--Stroke-->
@@ -71722,7 +71942,6 @@ const eventLoopBody = function*() {
           break
         }
         case 'rotate':
-        case 'extend':
         case 'resize':
         case 'angular-array':
         case 'fillet':
@@ -71913,7 +72132,8 @@ const eventLoopBody = function*() {
           multiClickTool.createTempElement(event, appState, domRefs$1, dwg);
           lastTapTime = Date.now();
           while (event = yield) {
-            event.preventDefault();
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault(); }
             if (event.type === 'pointerup') {
               const currentTime = Date.now();
               if (currentTime - lastTapTime > 300) {
@@ -71940,13 +72160,40 @@ const eventLoopBody = function*() {
           }
           break
         }
+        case 'measure-area': {
+          // Multi-click. Finish with a double click or a click on the first point.
+          // Abort with a tool change.
+          measureAreaTool.createTempElement(event, appState, domRefs$1, dwg);
+          lastTapTime = Date.now();
+          while (event = yield) {
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault(); }
+            if (event.type === 'pointerup') {
+              const currentTime = Date.now();
+              if (currentTime - lastTapTime > 300) {
+                if (measureAreaTool.addPoint(event, appState, domRefs$1, dwg)) { break }
+                lastTapTime = currentTime;
+              } else {
+                measureAreaTool.finalize(appState, dwg, domRefs$1);
+                break
+              }
+            } else if (event.type === 'pointermove') {
+              measureAreaTool.update(event, appState, domRefs$1, dwg);
+            } else if (event.type === 'keydown' || event.type === 'toolswitch') {
+              const mustBreak = menuListeners.handleKeyDown(event, document, appState, domRefs$1, dwg, measureAreaTool);
+              if (mustBreak) { break }
+            }
+          }
+          break
+        }
         case 'dimension': {
           // Multi-click action. Finalize with double click. Abort with a tool change.
           dimensionTool.initiate(event, appState, domRefs$1, dwg);
           dimensionTool.addPoint(event, appState, domRefs$1, dwg);
           lastTapTime = Date.now();
           while (event = yield) {
-            event.preventDefault();
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault(); }
             if (event.type === 'pointerup') {
               const currentTime = Date.now();
               if (currentTime - lastTapTime > 300) {

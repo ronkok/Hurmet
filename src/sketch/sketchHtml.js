@@ -283,7 +283,7 @@ export const sketchCss = `
   padding: 0.3em 0.5em;
 }
 .menu-edit {
-  min-width: 150px;
+  min-width: 170px;
 }
 
 /* A thin line between groups of menu buttons. */
@@ -1181,6 +1181,20 @@ export const sketchHtml = `
             </div>
           </div>
         </div>
+        <div id="zoom-menu" class="menu-section"><!--Zoom-->
+          <button type="button" class="menu-heading">
+            Zoom <span class="menu-caret">&#9660;</span>
+          </button>
+          <div class="menu-dropdown">
+            <button class="menu-btn" data-menu="reset">Reset</button>
+            <button class="menu-btn keyed" data-menu="in">In<span class="shortcut">Ctrl +</span></button>
+            <button class="menu-btn keyed" data-menu="out">Out<span class="shortcut">Ctrl -</span></button>
+            <button class="menu-btn" title="Zoom to window. Click-click." data-menu="window">Window</button>
+            <button class="menu-btn" data-menu="extents">Extents</button>
+            <button class="menu-btn" data-menu="selection">Selection</button>
+            <button class="menu-btn" data-menu="previous">Previous</button>
+          </div>
+        </div>
         <div id="edit-menu" class="menu-section"><!--Edit-->
           <button type="button" class="menu-heading">
             Edit <span class="menu-caret">&#9660;</span>
@@ -1190,9 +1204,12 @@ export const sketchHtml = `
             <button class="menu-btn" data-menu="ungroup">Ungroup</button>
             <button class="menu-btn" data-menu="moveToFront">Move to front</button>
             <button class="menu-btn" data-menu="moveToBack">Move to back</button>
-            <button class="menu-btn" data-menu="isoTop">…to Isometric Top</button>
-            <button class="menu-btn" data-menu="isoRight">…to Isometric Right</button>
-            <button class="menu-btn" data-menu="isoLeft">…to Isometric Left</button>
+            <details class="menu-details">
+              <summary>Transform</summary>
+              <button class="menu-btn" data-menu="isoTop">into Isometric Top</button>
+              <button class="menu-btn" data-menu="isoRight">into Isometric Right</button>
+              <button class="menu-btn" data-menu="isoLeft">into Isometric Left</button>
+            </details>
             <details class="menu-details">
               <summary title="Lengthen all selected lines by the value in the input box.&#10;Write a negative number to shorten.">Lengthen</summary>
               <button class="menu-btn" data-menu="lengthenLeft">left end(s)</button>
@@ -1209,20 +1226,6 @@ export const sketchHtml = `
             <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
             <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
             <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
-          </div>
-        </div>
-        <div id="zoom-menu" class="menu-section"><!--Zoom-->
-          <button type="button" class="menu-heading">
-            Zoom <span class="menu-caret">&#9660;</span>
-          </button>
-          <div class="menu-dropdown">
-            <button class="menu-btn" data-menu="reset">Reset</button>
-            <button class="menu-btn keyed" data-menu="in">In<span class="shortcut">Ctrl +</span></button>
-            <button class="menu-btn keyed" data-menu="out">Out<span class="shortcut">Ctrl -</span></button>
-            <button class="menu-btn" title="Zoom to window. Click-click." data-menu="window">Window</button>
-            <button class="menu-btn" data-menu="extents">Extents</button>
-            <button class="menu-btn" data-menu="selection">Selection</button>
-            <button class="menu-btn" data-menu="previous">Previous</button>
           </div>
         </div>
         <div class="menu-section"><!--Stroke-->
