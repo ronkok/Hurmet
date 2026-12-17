@@ -8,7 +8,10 @@ import { Matrix, isMatrix, isVector } from "./matrix"
  * A labeled matrix is a matrix annotated with column names and, optionally, row names.
  * The labels are for legibility. Operations act on the data alone.
  *
- * Operand: { value: { rowNames, columnNames, data, dtype }, unit, dtype: dt.LABELEDMATRIX }
+ * Operand: { value: { corner, rowNames, columnNames, data, dtype }, unit,
+ *            dtype: dt.LABELEDMATRIX }
+ *   corner:      a string for the top left cell, e.g. "Location". "" if there is none.
+ *                Only a labeled matrix with row names can have a corner.
  *   rowNames:    an array of strings, or null if there are no row names.
  *   columnNames: an array of strings, one per data column. No entry for the corner.
  *   data:        the numbers, stored in the shape that value.dtype implies:
@@ -19,6 +22,8 @@ import { Matrix, isMatrix, isVector } from "./matrix"
  *
  * Literal, also written as the saved result in a Markdown file:
  *   (: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 2.1, 3.2, 3.3 :)
+ * With a corner:
+ *   (: "Location": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 2.1, 3.2, 3.3 :)
  * Without row names:
  *   (: "DC", "LC", "SC"; 1.2, 3.3, 4.5; 2.1, 3.2, 3.3 :)
  *
@@ -58,8 +63,8 @@ const namesFrom = (oprnd, count, description) => {
 }
 
 const fromArgs = args => {
-  // labeledMatrix(matrix, columnNames, optionalRowNames)
-  if (args.length < 2 || args.length > 3) { return errorOprnd("BAD_ARGS", "labeledMatrix") }
+  // labeledMatrix(matrix, columnNames, optionalRowNames, optionalCorner)
+  if (args.length < 2 || args.length > 4) { return errorOprnd("BAD_ARGS", "labeledMatrix") }
   const matrix = args[0]
   if (!isMatrix(matrix)) { return errorOprnd("LM_MATRIX") }
   const [numRows, numCols] = dimensions(matrix.value, matrix.dtype)
@@ -67,12 +72,17 @@ const fromArgs = args => {
   const columnNames = namesFrom(args[1], numCols, "column names")
   if (columnNames.dtype === dt.ERROR) { return columnNames }
   let rowNames = null
-  if (args.length === 3) {
+  if (args.length >= 3) {
     rowNames = namesFrom(args[2], numRows, "row names")
     if (rowNames.dtype === dt.ERROR) { return rowNames }
   }
+  let corner = ""
+  if (args.length === 4) {
+    if (args[3].dtype !== dt.STRING) { return errorOprnd("LM_CORNER") }
+    corner = args[3].value
+  }
   return Object.freeze({
-    value: { rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
+    value: { corner, rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
     unit: matrix.unit,
     dtype: dt.LABELEDMATRIX
   })
@@ -85,6 +95,7 @@ const isNumeric = oprnd => {
 const withData = (value, data, dtype = value.dtype) => {
   // Return a new value object with the same labels and new data.
   return {
+    corner: value.corner || "",
     rowNames: value.rowNames,
     columnNames: value.columnNames,
     data,
@@ -121,6 +132,7 @@ const sameNames = (a, b) => {
 }
 
 const sameLabels = (v1, v2) => {
+  // The corner is a heading, not a label of data, so it need not match.
   return sameNames(v1.rowNames, v2.rowNames) && sameNames(v1.columnNames, v2.columnNames)
 }
 
@@ -174,14 +186,15 @@ const rewrap = (oprnd, labels) => {
 }
 
 const transpose = oprnd => {
-  // Swap the row names and column names. A matrix without row names can't be transposed,
-  // because the result would have no column names.
+  // Swap the row names and column names. Keep the corner. A matrix without row names
+  // can't be transposed, because the result would have no column names.
   const value = oprnd.value
   if (value.rowNames === null) { return errorOprnd("LM_TRANSPOSE") }
   const result = Matrix.transpose(unwrap(oprnd))
   if (result.dtype === dt.ERROR) { return result }
   return Object.freeze({
     value: {
+      corner: value.corner || "",
       rowNames: value.columnNames,
       columnNames: value.rowNames,
       data: result.value,
@@ -206,7 +219,9 @@ const display = (value, formatSpec, decimalFormat, suffix = "") => {
   // TeX, rendered by Temml as a \bordermatrix.
   const rows = rowsOf(value.data, value.dtype)
   const label = str => "\\text{" + addTextEscapes(String(str)) + "}"
-  let str = "\\bordermatrix{ & " + value.columnNames.map(label).join(" & ") + " \\cr "
+  const corner = value.corner ? label(value.corner) + " " : ""
+  let str = "\\bordermatrix{ " + corner + "& " + value.columnNames.map(label).join(" & ") +
+    " \\cr "
   for (let i = 0; i < rows.length; i++) {
     str += (value.rowNames ? label(value.rowNames[i]) : "") + " & "
     str += rows[i].map(e => Matrix.elementDisplay(e, value.dtype, formatSpec,
@@ -220,7 +235,8 @@ const displayAlt = (value, formatSpec, decimalFormat, suffix = "") => {
   // A Hurmet literal, used both for screen-reader text and for the saved Markdown file.
   const rows = rowsOf(value.data, value.dtype)
   const hasRowNames = Boolean(value.rowNames)
-  let str = "(: " + (hasRowNames ? '"": ' : "") + value.columnNames.map(quote).join(", ")
+  let str = "(: " + (hasRowNames ? quote(value.corner || "") + ": " : "") +
+    value.columnNames.map(quote).join(", ")
   for (let i = 0; i < rows.length; i++) {
     str += "; " + (hasRowNames ? quote(value.rowNames[i]) + ": " : "")
     str += rows[i].map(e => Matrix.elementDisplay(e, value.dtype, formatSpec,

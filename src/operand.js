@@ -45,6 +45,7 @@ const labeledMatrixCopy = (value, data) => {
   // so they can be shared. If profiling ever shows this copy to be slow, consider
   // passing by reference, with the data deep-frozen when it is stored.
   return {
+    corner: value.corner || "",
     rowNames: value.rowNames,
     columnNames: value.columnNames,
     data: clone(data),

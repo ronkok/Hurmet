@@ -1090,25 +1090,30 @@ Labeled Matrix
 
 :   A _labeled matrix_ is a matrix annotated with column names and, optionally, row
     names. The labels are there for the reader. They make a big matrix of results
-    legible. Create one with the `labeledMatrix(matrix, columnNames, rowNames)`
-    function:
+    legible. Create one with the `labeledMatrix(matrix, columnNames, rowNames, corner)`
+    function. The row names and the corner are optional:
 
     ::: indented
-    ¢` 𝐏 = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"]) `
+    ¢` 𝐏 = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"], "Location") `
     :::
 
     The result renders as:
 
     ::: indented
-    $𝐏 = \bordermatrix{ & \text{DC} & \text{LC} \cr \text{A1-0} & 1.2 & 3.3 \cr \text{A2-0} & 2.1 & 3.2 \cr}$
+    $𝐏 = \bordermatrix{ \text{Location} & \text{DC} & \text{LC} \cr \text{A1-0} & 1.2 & 3.3 \cr \text{A2-0} & 2.1 & 3.2 \cr}$
     :::
+
+    The corner is a heading for the row names. Only a labeled matrix with row names can
+    have one. Operations and transposes keep it.
 
     A unit applies to the whole matrix, not to individual elements. All the elements
     must be of the same data type.
 
     In a saved Markdown file, Hurmet writes the result as a literal between `(:` and
     `:)`. Each row begins with its row name and a colon. The first row holds the
-    column names, after an empty corner name:\
+    column names, after the corner name:\
+    `(: "Location": "DC", "LC"; "A1-0": 1.2, 3.3; "A2-0": 2.1, 3.2 :)`\
+    Without a corner, the corner name is empty:\
     `(: "": "DC", "LC"; "A1-0": 1.2, 3.3; "A2-0": 2.1, 3.2 :)`\
     Without row names, the colons are omitted:\
     `(: "DC", "LC"; 1.2, 3.3; 2.1, 3.2 :)`
@@ -1688,11 +1693,12 @@ isnan(_x_)
   depends on a variable that is missing or has no value. Otherwise, `false`.
   For example, if ¢`e = 1/0`, then ¢`isnan(e)` returns `true`.
 
-labeledMatrix(_matrix_, _columnNames_, _rowNames_)
+labeledMatrix(_matrix_, _columnNames_, _rowNames_, _corner_)
 
 : Returns a [labeled matrix](#labeled-matrix): the matrix, annotated with column names
   and the optional row names. Each set of names must be a vector of strings, one name
-  per column or row. A single name may be a string.
+  per column or row. A single name may be a string. The optional _corner_ is a string
+  for the top left cell, a heading for the row names. It requires row names.
 
 length(a)
 

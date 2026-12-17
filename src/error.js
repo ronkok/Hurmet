@@ -112,8 +112,9 @@ const errorMessages = Object.freeze({
     LM_SHAPE:   "Error. A labeled matrix can combine only with a scalar, " +
                 "a matrix of the same size, or a labeled matrix with the same labels.",
     LM_OP:      "Error. @ is not available for a labeled matrix.",
-    LM_MULT:    "Error. Multiply a labeled matrix element-wise, with * or ∘, not @.",
-    LM_TRANSPOSE: "Error. A labeled matrix without row names cannot be transposed."
+    LM_MULT:    "Error. Multiply a labeled matrix element-wise, with .* or ∘, not @.",
+    LM_TRANSPOSE: "Error. A labeled matrix without row names cannot be transposed.",
+    LM_CORNER:  "Error. The corner name of a labeledMatrix must be a string."
   }
 })
 

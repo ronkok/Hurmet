@@ -490,6 +490,7 @@ hurmet.calculate(`LV = labeledMatrix([1.5; 3], "axial", ["A1-0", "A2-0"]) = !`, 
 hurmet.calculate(`LM = (10, 20, 30; 40, 50, 60) = !`, vars)
 hurmet.calculate(`LK = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1", "A2"]) = ? kips`, vars)
 hurmet.calculate(`LS = labeledMatrix((200, -100; -100, 200), ["u1", "u2"], ["u1"; "u2"]) = ? kips/in`, vars)
+hurmet.calculate(`LC = labeledMatrix((1, 2; 3, 4), ["DC", "LC"], ["A1", "A2"], "Location") = !`, vars)
 
   // Calculations.
   const calcTests = [
@@ -600,6 +601,12 @@ hurmet.calculate(`LS = labeledMatrix((200, -100; -100, 200), ["u1", "u2"], ["u1"
     [`labeledMatrix(loads.dead, "DC", loads.location) = @`, `¿loads "dead" . "DC" ¿loads "location" . labeledMatrix 3`, `(: "": "DC"; "A1-0": 1.2; "A2-0": 2.1 :)`],
     [`loadCaseBuilder(loads) = @`, `¿loads function loadCaseBuilder 1`, `(: "": "DC", "LC", "SC"; "A1-0": 1.68, 8.97, 10.29; "A2-0": 2.94, 9.29, 9.4 :)`],
     [`labeledMatrix((1, 2; 3, 4), ["a"]) = @`, `®1/1 ®2/1 ®3/1 ®4/1 matrix 2 2 "a" matrix 1 1 labeledMatrix 2`, `Error. The number of column names does not match the size of the matrix.`],
+    [`labeledMatrix([1, 2], ["a", "b"], "r", "Location") = @`, `®1/1 ®2/1 matrix 1 2 "a" "b" matrix 1 2 "r" "Location" labeledMatrix 4`, `(: "Location": "a", "b"; "r": 1, 2 :)`],
+    [`labeledMatrix([1, 2], ["a", "b"], "r", 5) = @`, `®1/1 ®2/1 matrix 1 2 "a" "b" matrix 1 2 "r" ®5/1 labeledMatrix 4`, `Error. The corner name of a labeledMatrix must be a string.`],
+    [`labeledMatrix([1, 2], ["a", "b"], "r", "") = @`, `®1/1 ®2/1 matrix 1 2 "a" "b" matrix 1 2 "r" "" labeledMatrix 4`, `(: "": "a", "b"; "r": 1, 2 :)`],
+    [`2 LC + 1 = @`, `®2/1 ¿LC ⌧ ®1/1 +`, `(: "Location": "DC", "LC"; "A1": 3, 5; "A2": 7, 9 :)`],
+    [`LC .* LC = @`, `¿LC ¿LC .*`, `(: "Location": "DC", "LC"; "A1": 1, 4; "A2": 9, 16 :)`],
+    [`LC^T = @`, `¿LC ¿T ^`, `(: "Location": "A1", "A2"; "DC": 1, 3; "LC": 2, 4 :)`],
     [`max((1, 5; 2, 4)) = @`, `®1/1 ®5/1 ®2/1 ®4/1 matrix 2 2 max 1`, `5`],
     [`sum((1, 5; 2, 4)) = @`, `®1/1 ®5/1 ®2/1 ®4/1 matrix 2 2 sum 1`, `12`],
     [`(1, 5; 2, 4) < (2, 2; 2, 2) = @`, `®1/1 ®5/1 ®2/1 ®4/1 matrix 2 2 ®2/1 ®2/1 ®2/1 ®2/1 matrix 2 2 <`, `(true, false; false, false)`],
@@ -612,7 +619,7 @@ hurmet.calculate(`LS = labeledMatrix((200, -100; -100, 200), ["u1", "u2"], ["u1"
     [`LP / 2 = @`, `¿LP ®2/1 /`, `(: "": "DC", "LC", "SC"; "A1-0": 0.6, 1.65, 2.25; "A2-0": 1.05, 1.6, 1.65 :)`],
     [`LP .* LQ = @`, `¿LP ¿LQ .*`, `(: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 4.2, 6.4, 6.6 :)`],
     [`LP ∘ LQ = @`, `¿LP ¿LQ ∘`, `(: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 4.2, 6.4, 6.6 :)`],
-    [`LP × LQ = @`, `¿LP ¿LQ ×`, `Error. Multiply a labeled matrix element-wise, with * or ∘, not ×.`],
+    [`LP × LQ = @`, `¿LP ¿LQ ×`, `Error. Multiply a labeled matrix element-wise, with .* or ∘, not ×.`],
     [`LP LQ = @`, `¿LP ¿LQ ⌧`, `Error. Mis-matched number of elements`],
     [`LN LN = @`, `¿LN ¿LN ⌧`, `(9, 12; 24, 33)`],
     [`LN LV = @`, `¿LN ¿LV ⌧`, `[7.5; 21]`],
@@ -621,7 +628,7 @@ hurmet.calculate(`LS = labeledMatrix((200, -100; -100, 200), ["u1", "u2"], ["u1"
     [`(1, 1) LN = @`, `®1/1 ®1/1 matrix 1 2 ¿LN ⌧`, `[5, 7]`],
     [`(1, 2; 4, 5) (1, 2; 4, 5) = @`, `®1/1 ®2/1 ®4/1 ®5/1 matrix 2 2 ®1/1 ®2/1 ®4/1 ®5/1 matrix 2 2 ⌧`, `(9, 12; 24, 33)`],
     [`(1, 2) (1, 2, 3; 4, 5, 6) = @`, `®1/1 ®2/1 matrix 1 2 ®1/1 ®2/1 ®3/1 ®4/1 ®5/1 ®6/1 matrix 2 3 ⌧`, `[9, 12, 15]`],
-    [`LP · LQ = @`, `¿LP ¿LQ ·`, `Error. Multiply a labeled matrix element-wise, with * or ∘, not ·.`],
+    [`LP · LQ = @`, `¿LP ¿LQ ·`, `Error. Multiply a labeled matrix element-wise, with .* or ∘, not ·.`],
     [`LP / LQ = @`, `¿LP ¿LQ /`, `(: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 1.05, 1.6, 1.65 :)`],
     [`LN^(-1) = @`, `¿LN ®-1/1 ^`, `(-1.66666666666667, 0.666666666666667; 1.33333333333333, -0.333333333333333)`],
     [`LN .^ (-1) = @`, `¿LN ®-1/1 .^`, `(: "a", "b"; 1, 0.5; 0.25, 0.2 :)`],
@@ -1236,7 +1243,8 @@ const savedResultTests = [
   `nn = isnan(n) = 〔false〕`,
   `lm = labeledMatrix((1.5, 2; 3, 12345.6), ["DC", "LC"], ["A1-0", "A2-0"]) = 〔(: "": "DC", "LC"; "A1-0": 1.5, 2; "A2-0": 3, 12345.6 :)〕 kips`,
   `lm2 = lm = 〔(: "": "DC", "LC"; "A1-0": 1.5, 2; "A2-0": 3, 12345.6 :)〕 kips`,
-  `lmq = labeledMatrix([1, 2], ["a""b", "c"]) = 〔(: "a""b", "c"; 1, 2 :)〕`
+  `lmq = labeledMatrix([1, 2], ["a""b", "c"]) = 〔(: "a""b", "c"; 1, 2 :)〕`,
+  `lmc = labeledMatrix([1, 2], ["a", "b"], "r", "Loc ""1""") = 〔(: "Loc ""1""": "a", "b"; "r": 1, 2 :)〕`
 ]
 
 const testSavedResults = async() => {
@@ -1282,6 +1290,8 @@ dateFormat: d mmm yyyy
 ¢?\`lm2 = lm = 〔(: "x" :)〕 kips\`
 
 ¢\`lmq = labeledMatrix([1, 2], ["a""b", "c"]) = @\`
+
+¢\`lmc = labeledMatrix([1, 2], ["a", "b"], "r", "Loc ""1""") = @\`
 `
   let output
   try {
@@ -1299,6 +1309,23 @@ dateFormat: d mmm yyyy
       console.log("actual output:\n" + output)
       console.log("")
     }
+  }
+}
+
+// Temml renders the corner name of a labeled matrix in the top left cell.
+const testLabeledMatrixRender = async() => {
+  console.log("\nNow testing the rendering of a labeled matrix…")
+  console.log("")
+  const temml = require('../utils/temml.cjs')
+  const tex = hurmet.calculate(`lmr = labeledMatrix((1, 2; 3, 4), ["DC", "LC"], ["A1", "A2"], "Location") = @`, vars)
+  const mathML = temml.renderToString(tex)
+  numTests += 1
+  if (!/<mtext>Location<\/mtext>/.test(mathML) || /temml-error/.test(mathML)) {
+    numErrors += 1
+    console.log("labeled matrix corner")
+    console.log("TeX:    " + tex)
+    console.log("MathML: " + mathML)
+    console.log("")
   }
 }
 
@@ -1434,7 +1461,7 @@ const testSketches = async() => {
   check("caption hurmet2html", capHtmlRegEx.test(await hurmet.hurmet2html(capMd)), true)
 }
 
-testSavedResults().then(testImport).then(testDrawingHtml).then(testSketches).then(() => {
+testSavedResults().then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
   console.log("Done.")
   console.log("Number of tests =  " + numTests)
   console.log("Number of errors = " + numErrors)

@@ -614,7 +614,7 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         }
 
         case "labeledMatrix": {
-          // labeledMatrix(matrix, columnNames, optionalRowNames)
+          // labeledMatrix(matrix, columnNames, optionalRowNames, optionalCorner)
           const numArgs = Number(tokens[i + 1])
           i += 1
           const args = stack.splice(stack.length - numArgs, numArgs)
