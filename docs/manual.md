@@ -1090,11 +1090,14 @@ Labeled Matrix
 
 :   A _labeled matrix_ is a matrix annotated with column names and, optionally, row
     names. The labels are there for the reader. They make a big matrix of results
-    legible. Create one with the `labeledMatrix(matrix, columnNames, rowNames, corner)`
-    function. The row names and the corner are optional:
+    legible.
+
+    Labeled matrix literals are written between `(:` and `:)`. Write one like any other
+    matrix, with the labels in place. The first row holds the corner and then the
+    column names. Each later row begins with its row name:
 
     ::: indented
-    ¢` 𝐏 = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"], "Location") `
+    ` 𝐏 = (: "Location", "DC", "LC"; "A1-0", 1.2, 3.3; "A2-0", 2.1, 3.2 :) `
     :::
 
     The result renders as:
@@ -1103,55 +1106,29 @@ Labeled Matrix
     $𝐏 = \bordermatrix{ \text{Location} & \text{DC} & \text{LC} \cr \text{A1-0} & 1.2 & 3.3 \cr \text{A2-0} & 2.1 & 3.2 \cr}$
     :::
 
-    The corner is a heading for the row names. Only a labeled matrix with row names can
-    have one. Operations and transposes keep it.
+    The corner is a heading for the row names. Every row needs its name. Write `""`
+    for a missing corner or for missing row names. An empty corner is not displayed,
+    and if every row name is `""`, no row names are displayed:\
+    `(: "", "DC", "LC"; "", 1.2, 3.3; "", 2.1, 3.2 :)`
 
-    A unit applies to the whole matrix, not to individual elements. All the elements
-    must be of the same data type.
+    As in other matrices, a comma followed by a space separates the columns, and each
+    data element can be an expression. All the data elements must be of the same type.
+    A unit goes after the literal and applies to the whole matrix, as in
+    `(: "", "DC", "LC"; "", 1.2, 3.3 :) 'kips'`.
 
-    In a saved Markdown file, Hurmet writes the result as a literal between `(:` and
-    `:)`. Each row begins with its row name and a colon. The first row holds the
-    column names, after the corner name:\
-    `(: "Location": "DC", "LC"; "A1-0": 1.2, 3.3; "A2-0": 2.1, 3.2 :)`\
-    Without a corner, the corner name is empty:\
-    `(: "": "DC", "LC"; "A1-0": 1.2, 3.3; "A2-0": 2.1, 3.2 :)`\
-    Without row names, the colons are omitted:\
-    `(: "DC", "LC"; 1.2, 3.3; 2.1, 3.2 :)`
+    In a saved Markdown file, Hurmet writes a labeled matrix result in this literal form.
 
-Labeled Matrix Operations
-
-:   Operators and functions work on a labeled matrix element by element and return a
-    labeled matrix with the same labels. So you can check a whole set of connections
-    in one calculation:
+    You can also create a labeled matrix with the
+    `labeledMatrix(matrix, columnNames, rowNames, corner)` function. The row names and
+    the corner are optional:
 
     ::: indented
-    ¢` 𝐏_u = 1.2 𝐏_D + 1.6 𝐏_L `
-
-    ¢` ok = 𝐏_u ≤ ϕ𝐑_n `
+    ¢` 𝐏 = labeledMatrix((1.2, 3.3; 2.1, 3.2), ["DC", "LC"], ["A1-0", "A2-0"], "Location") `
     :::
 
-    A labeled matrix combines only with a scalar, with a matrix of the same size, or
-    with another labeled matrix that has the same labels. Combining two labeled
-    matrices with different labels is an error, so rows from different connections
-    can’t be mixed by accident.
-
-    ¢`𝐀 .* 𝐁` and ¢`𝐀 ∘ 𝐁` multiply corresponding elements. ¢`𝐀 * 𝐁` or ¢`𝐀 𝐁`, with a
-    matrix or vector, is a [matrix product][], as in ¢`𝐅 = 𝐊 𝐝` for a stiffness matrix
-    ¢`𝐊` and a displacement vector ¢`𝐝`. A matrix inverse, ¢`𝐊^(-1)`, also works. A
-    matrix product or inverse is a plain matrix or vector, without labels. A scalar
-    coefficient, as in ¢`1.2 𝐀`, multiplies each element and keeps the labels. A cross
-    product, ¢`𝐀 × 𝐁`, or a dot product, ¢`𝐀 ⋅ 𝐁`, is an error. Other powers are
-    element-wise, as in ¢`𝐀^2`, and ¢`𝐀 .^ (-1)` gives element-wise reciprocals.
-
-    ¢`𝐀^T` or `transpose(𝐀)` swaps the rows and columns, labels included. A labeled
-    matrix without row names cannot be transposed.
-
-    Comparisons, such as ¢`𝐀 ≤ 𝐁`, return a labeled matrix of `true` and `false`.
-    Reducing functions, such as `max(𝐀)`, `min(𝐀)`, and `sum(𝐀)`, return a single
-    number.
-
-    These are not available for a labeled matrix: ¢`|𝐀|` (a determinant),
-    concatenation with `&`, `hcat`, or `vcat`, and access to elements by index.
+    Operations on labeled matrices are the same as on other matrices. Element-wise
+    operations return a result that retains row and column headings. Other operations
+    strip the headings.
 
 Data Frame
 
@@ -1698,7 +1675,7 @@ labeledMatrix(_matrix_, _columnNames_, _rowNames_, _corner_)
 : Returns a [labeled matrix](#labeled-matrix): the matrix, annotated with column names
   and the optional row names. Each set of names must be a vector of strings, one name
   per column or row. A single name may be a string. The optional _corner_ is a string
-  for the top left cell, a heading for the row names. It requires row names.
+  for the top left cell, a heading for the row names.
 
 length(a)
 

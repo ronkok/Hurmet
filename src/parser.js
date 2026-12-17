@@ -309,6 +309,7 @@ const dBINOMIAL = 8
 const dSUBSCRIPT = 9 //       Parens around a subscript do not get converted into matrices.
 const dDISTRIB = 10 //        A probability distribution defined by a confidence interval.
 const dENVIRONMENT = 11 //   \align{...}, etc. Stand in for LaTeX AMS environments
+const dLABELED = 12 //        (: "corner", "col1", "col2"; "row1", a, b :), a labeled matrix
 
 export const parse = (
   str,
@@ -457,6 +458,8 @@ export const parse = (
             // The parens surround a denominator. Delete them.
             tex = tex.substring(0, op.pos) + tex.substring(op.pos + 1)
             op.closeDelim = ""
+          } else if (delim.delimType === dLABELED) {
+            // \bordermatrix sizes its own delimiters. Leave it alone.
           } else if (delim.isTall) {
             // Make the delims tall.
             if (/^\\left/.test(tex.substring(op.pos)) === false) {
@@ -759,7 +762,8 @@ export const parse = (
       }
 
       case tt.UNIT: {  //  e.g.  'meters'
-        if (delims.length > 1 && delims[delims.length - 1].delimType === dMATRIX) {
+        if (delims.length > 1 && [dMATRIX, dLABELED]
+          .includes(delims[delims.length - 1].delimType)) {
           token.output = "\\text{Error. Write a unit name outside a matrix, not inside. "
               + "Apply one unit to the entire matrix.}"
         }
@@ -821,6 +825,13 @@ export const parse = (
         //   range separator, as in 1:n
         popTexTokens(1, okToAppend)
         posOfPrevRun = tex.length
+        const parentDelim = delims[delims.length - 1]
+        if (isCalc && token.input === ":" && [dPAREN, dMATRIX, dLABELED]
+          .includes(parentDelim.delimType)) {
+          // A range is not a valid matrix element. If this delimiter turns out to hold a
+          // matrix, the closing delimiter will write an error. A lone [start:end] is fine.
+          parentDelim.hasRange = true
+        }
         if (isCalc && token.input !== "...") {
           rpn += tokenSep
           popRpnTokens(3)
@@ -1240,6 +1251,16 @@ export const parse = (
         } else if (prevToken.ttype === tt.SUB) {
           delim.delimType = dSUBSCRIPT
           delim.name = "("
+        } else if (token.input === "(:") {
+          // A labeled matrix literal. The first row holds the corner and the column
+          // names. Each later row begins with its row name. Track the row lengths.
+          delim.delimType = dLABELED
+          delim.rowItems = 1 //          elements so far in the current row
+          delim.rowLengths = [] //       elements in each completed row
+          delim.hasRange = false
+          for (let i = delims.length - 1; i > 0; i--) {
+            delims[i].isTall = true
+          }
         } else if (token.input === "{") {
           // This may change to a CASES.
           delim.delimType = dPAREN
@@ -1300,6 +1321,16 @@ export const parse = (
           && token.input === ",") {
           token.output = " & "
         }
+        if (delim.delimType === dLABELED) {
+          if (token.input === ";") {
+            delim.rowLengths.push(delim.rowItems)
+            delim.rowItems = 1
+            token.output = " \\cr "
+          } else {
+            delim.rowItems += 1
+            token.output = " & "
+          }
+        }
 
         if (token.input === "," && delim.delimType === dSUBSCRIPT) {
           tex += ","
@@ -1346,6 +1377,7 @@ export const parse = (
       case tt.RIGHTBRACKET: {
         popTexTokens(0, true, token.output)
         const topDelim = delims.pop()
+        if (topDelim.delimType === dLABELED) { topDelim.rowLengths.push(topDelim.rowItems) }
 
         if (topDelim.delimType === dPAREN && (!topDelim.isControlWordParen)
             && topDelim.close !== token.output) {
@@ -1413,8 +1445,23 @@ export const parse = (
               break
 
             case dMATRIX:
-              rpn += firstSep + "matrix" + tokenSep + numRows + tokenSep + numCols
+              rpn += topDelim.hasRange
+                ? firstSep + "rangeInMatrix"
+                : firstSep + "matrix" + tokenSep + numRows + tokenSep + numCols
               break
+
+            case dLABELED: {
+              // The flag is "ok" or the name of an error.
+              const lengths = topDelim.rowLengths
+              const flag = topDelim.hasRange
+                ? "range"
+                : lengths.some(n => n !== lengths[0])
+                ? "ragged"
+                : "ok"
+              rpn += firstSep + "labeledMatrixLiteral" + tokenSep + lengths.length + tokenSep +
+                lengths[0] + tokenSep + flag
+              break
+            }
 
             case dCASES:
               tokenSep = "\xa0"

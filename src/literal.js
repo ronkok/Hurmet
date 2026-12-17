@@ -7,6 +7,7 @@ import { Matrix } from "./matrix"
 import { unitFromUnitName } from "./units"
 import { validateFormatSpec } from "./format"
 import { DataFrame } from "./dataframe"
+import { LabeledMatrix } from "./labeledMatrix"
 import { map } from "./map"
 import { dateRegEx, dateInSecondsFromIsoString, formatDate } from "./date"
 
@@ -102,6 +103,28 @@ export const valueFromLiteral = (str, name, formats) => {
       return [0, null, dt.ERROR, ""]
     }
     return literalWithUnit(oprnd, tex, unitStr)
+
+  } else if (/^\(:/.test(str) && str.lastIndexOf(":)") > 1) {
+    // A labeled matrix, (: "corner", "col1", "col2"; "row1", a, b :), with an optional unit
+    const pos = str.lastIndexOf(":)") + 2
+    const unitStr = str.slice(pos).trim()
+    if (unitStr.length > 0 && !unitRegEx.test(unitStr)) { return [0, null, dt.ERROR, ""] }
+    const [tex, rpn, _] = parse(str.slice(0, pos), formats, true)
+    const oprnd = evalRpn(rpn, {}, formats, false, {})
+    if (oprnd.dtype === dt.ERROR) { return [0, null, dt.ERROR, oprnd.value] }
+    const isNumeric = LabeledMatrix.isNumeric(oprnd)
+    if (unitStr.length === 0) {
+      return [oprnd.value, isNumeric ? { expos: allZeros } : null, dt.LABELEDMATRIX, tex]
+    }
+    const [unit, unitDisplay] = unitFromString(unitStr)
+    if (unit.dtype && unit.dtype === dt.ERROR) { return [0, null, dt.ERROR, unit.value] }
+    if (!isNumeric) { return [0, null, dt.ERROR, ""] } // A unit on strings or booleans
+    // Store the data as a calculation does: { plain, inBaseUnits }
+    const value = LabeledMatrix.withData(oprnd.value, {
+      plain: oprnd.value.data,
+      inBaseUnits: LabeledMatrix.convertToBaseUnits(oprnd.value, unit.gauge, unit.factor)
+    })
+    return [value, unit, dt.LABELEDMATRIX + dt.QUANTITY, tex + "\\," + unitDisplay]
 
   } else if (/^``/.test(str)) {
     // A TSV between double back ticks.

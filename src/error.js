@@ -68,7 +68,7 @@ const errorMessages = Object.freeze({
     BIGINDEX:  "Error. Index too large.",
     MIS_ELNUM: "Error. Mis-matched number of elements",
     // eslint-disable-next-line max-len
-    CROSS:     "Error. Cross product can be performed only on three-vectors. Use * if you want element-wise multiplication.",
+    CROSS:     "Error. Cross product can be performed only on three-vectors. Use .* or ∘ if you want element-wise multiplication.",
     QUANT_NUM: "Error. A Quantity must include a numeric magnitude.",
     CURRENCY:  "Error. Currency exchange rates must be defined before using a monetary unit.",
     DF_UNIT:   "Invalid unit \"&\" in data frame.",
@@ -112,9 +112,14 @@ const errorMessages = Object.freeze({
     LM_SHAPE:   "Error. A labeled matrix can combine only with a scalar, " +
                 "a matrix of the same size, or a labeled matrix with the same labels.",
     LM_OP:      "Error. @ is not available for a labeled matrix.",
-    LM_MULT:    "Error. Multiply a labeled matrix element-wise, with .* or ∘, not @.",
     LM_TRANSPOSE: "Error. A labeled matrix without row names cannot be transposed.",
-    LM_CORNER:  "Error. The corner name of a labeledMatrix must be a string."
+    LM_CORNER:  "Error. The corner name of a labeledMatrix must be a string.",
+    LM_DATA:    "Error. A labeled matrix literal needs a header row and at least one row " +
+                "and column of data.",
+    LM_LIT_NAME: "Error. Each name in a labeled matrix must be a string.",
+    LM_MIXED:   "Error. All the data elements of a labeled matrix must be of the same " +
+                "type, and none may be a vector or matrix.",
+    RANGE_IN_MAT: "Error. A matrix element cannot be a range."
   }
 })
 

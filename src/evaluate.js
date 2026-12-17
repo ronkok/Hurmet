@@ -337,12 +337,13 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
       // For an element-wise operation, unwrap each labeled operand into a plain matrix.
       // labels is not null if the result is to be wrapped again, after the switch.
       let labels = null
-      if (((tkn === "*" || tkn === "∗" || tkn === "⌧") && stack.length > 1
-            && isMatrixLike(stack[stack.length - 1]) && isMatrixLike(stack[stack.length - 2]))
+      if (((tkn === "*" || tkn === "∗" || tkn === "⌧" || tkn === "×" || tkn === "·")
+            && stack.length > 1 && isMatrixLike(stack[stack.length - 1])
+            && isMatrixLike(stack[stack.length - 2]))
           || (tkn === "^" && stack.length > 1 && isMinusOne(stack[stack.length - 1])
             && stack[stack.length - 2].dtype === dt.LABELEDMATRIX)) {
-        // A matrix product, as in 𝐊 * 𝐝 or 𝐊 𝐝, or a matrix inverse, 𝐊^(-1).
-        // Such a result is not labeled.
+        // A matrix product, as in 𝐊 * 𝐝 or 𝐊 𝐝, a cross product, 𝐀 × 𝐁, a dot product,
+        // 𝐀 · 𝐁, or a matrix inverse, 𝐊^(-1). Such a result is not labeled.
         for (let k = stack.length - 2; k < stack.length; k++) {
           if (stack[k].dtype === dt.LABELEDMATRIX) {
             stack[k] = LabeledMatrix.unwrap(stack[k])
@@ -354,11 +355,6 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         const numArgs = isReducer ? Number(tokens[i + 1]) : arity
         labels = LabeledMatrix.prepareOperands(stack, numArgs, !isReducer)
         if (labels && labels.dtype === dt.ERROR) { return labels }
-        // A cross product, 𝐀 × 𝐁, or a dot product, 𝐀 · 𝐁, is not available.
-        if (labels && (tkn === "×" || tkn === "·")
-            && isMatrix(stack[stack.length - 1]) && isMatrix(stack[stack.length - 2])) {
-          return errorOprnd("LM_MULT", tkn)
-        }
       }
 
       switch (tkn) {
@@ -513,7 +509,7 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
               : tkn === "·"
               ? dt.RATIONAL
               : tkn === "×"
-              ? dt.COLUMNVECTOR
+              ? dt.RATIONAL + dt.COLUMNVECTOR
               : Matrix.multResultType(o1, o2)
 
           product.value = Operators.binary[shape1][shape2][op](o1.value, o2.value)
@@ -878,6 +874,20 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           stack.push(Object.freeze(abs))
           break
         }
+
+        case "labeledMatrixLiteral": {
+          // (: "corner", "col1", "col2"; "row1", a, b :)
+          const result = LabeledMatrix.fromLiteral(stack, Number(tokens[i + 1]),
+            Number(tokens[i + 2]), tokens[i + 3])
+          i += 3
+          if (result.dtype === dt.ERROR) { return result }
+          stack.push(result)
+          break
+        }
+
+        case "rangeInMatrix":
+          // The parser found a range used as a matrix element.
+          return errorOprnd("RANGE_IN_MAT")
 
         case "matrix": {
           // matrix
@@ -1552,7 +1562,10 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           // Pop a magnitude off the stack and apply a unit.
           // This happens where a user writes a QUANTITY literal.
           if (!unitAware) { return errorOprnd("UNIT_AWARE", tokens[i + 1]) }
-          const o1 = stack.pop()
+          // A unit after a labeled matrix, as in (: … :) 'kips', applies to its data.
+          const magnitude = stack.pop()
+          const labels = magnitude.dtype === dt.LABELEDMATRIX ? magnitude.value : null
+          const o1 = labels ? LabeledMatrix.unwrap(magnitude) : magnitude
           if (!(o1.dtype & dt.RATIONAL)) { return errorOprnd("QUANT_NUM") }
           const unitName = tokens[i + 1]
           i += 1
@@ -1586,7 +1599,9 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
               output.value = Rnl.multiply(Rnl.add(o1.value, unit.gauge), unit.factor)
             }
           }
-          stack.push(Object.freeze(output))
+          stack.push(labels
+            ? LabeledMatrix.rewrap(Object.freeze(output), labels)
+            : Object.freeze(output))
           break
         }
 

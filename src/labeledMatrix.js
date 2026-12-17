@@ -20,12 +20,11 @@ import { Matrix, isMatrix, isVector } from "./matrix"
  *                e.g. dt.RATIONAL + dt.MATRIX.
  * In a stored cell, data may be { plain, inBaseUnits }, as in a map.
  *
- * Literal, also written as the saved result in a Markdown file:
- *   (: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 2.1, 3.2, 3.3 :)
- * With a corner:
- *   (: "Location": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 2.1, 3.2, 3.3 :)
- * Without row names:
- *   (: "DC", "LC", "SC"; 1.2, 3.3, 4.5; 2.1, 3.2, 3.3 :)
+ * Literal, also written as the saved result in a Markdown file. The labels go by position:
+ * the first row holds the corner and the column names; each later row begins with its name.
+ *   (: "Location", "DC", "LC", "SC"; "A1-0", 1.2, 3.3, 4.5; "A2-0", 2.1, 3.2, 3.3 :)
+ * Without a corner or without row names, those names are "":
+ *   (: "", "DC", "LC", "SC"; "", 1.2, 3.3, 4.5; "", 2.1, 3.2, 3.3 :)
  *
  * Labeled-matrix functions always return new value and data objects. They never
  * modify their inputs. Keep it that way. It would permit pass-by-reference later.
@@ -81,6 +80,63 @@ const fromArgs = args => {
     if (args[3].dtype !== dt.STRING) { return errorOprnd("LM_CORNER") }
     corner = args[3].value
   }
+  return Object.freeze({
+    value: { corner, rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
+    unit: matrix.unit,
+    dtype: dt.LABELEDMATRIX
+  })
+}
+
+const scalarTypes = dt.RATIONAL + dt.COMPLEX + dt.STRING + dt.BOOLEAN
+
+const fromLiteral = (stack, numRows, numCols, flag) => {
+  // A literal, (: "corner", "col1", "col2"; "row1", a, b; "row2", c, d :)
+  // The parser has pushed numRows × numCols elements, row by row. The labels go by
+  // position: the first row holds the corner and then the column names, and each later
+  // row begins with its row name. If every row name is "", there are no row names.
+  // The flag is "ok" or names a parse error.
+  if (flag === "range") { return errorOprnd("RANGE_IN_MAT") }
+  if (flag === "ragged") { return errorOprnd("MIS_ELNUM") }
+  if (numRows < 2 || numCols < 2) { return errorOprnd("LM_DATA") }
+  const elements = stack.splice(stack.length - numRows * numCols)
+  const numDataCols = numCols - 1
+
+  const isString = oprnd => oprnd.dtype === dt.STRING
+  const header = elements.slice(0, numCols)
+  if (!header.every(isString)) { return errorOprnd("LM_LIT_NAME") }
+  const corner = header[0].value
+  const columnNames = header.slice(1).map(e => e.value)
+  let rowNames = []
+  const data = []
+  for (let i = 1; i < numRows; i++) {
+    const row = elements.slice(i * numCols, (i + 1) * numCols)
+    const name = row.shift()
+    if (!isString(name)) { return errorOprnd("LM_LIT_NAME") }
+    rowNames.push(name.value)
+    data.push(...row)
+  }
+  if (rowNames.every(name => name === "")) { rowNames = null }
+
+  // As in other matrices, the data elements must all be of one scalar type.
+  // A comparison returns BOOLEANFROMCOMPARISON. As an element, it's a plain BOOLEAN.
+  const typeOf = e => e.dtype === dt.BOOLEANFROMCOMPARISON ? dt.BOOLEAN : e.dtype
+  const dtype = typeOf(data[0])
+  if (!data.every(e => typeOf(e) === dtype) || (dtype & ~scalarTypes) !== 0) {
+    return errorOprnd("LM_MIXED")
+  }
+  if (dtype === dt.BOOLEAN) {
+    data.forEach((e, k) => { data[k] = { value: e.value, unit: e.unit, dtype } })
+  }
+  // A unit goes after the literal, as in (: … :) 'kips', and applies to all the data.
+  const hasUnit = e => e.unit && Array.isArray(e.unit.expos) && e.unit.expos.some(x => x !== 0)
+  if (data.some(hasUnit)) { return errorOprnd("UNIT_IN_MAT") }
+  const numDataRows = numRows - 1
+  const matrix = numDataRows === 1 && numDataCols === 1
+    // One datum. Hold it as a column vector, since a labeled matrix needs a matrix.
+    ? { value: [data[0].value], unit: data[0].unit, dtype: dtype + dt.COLUMNVECTOR }
+    : Matrix.operandFromTokenStack(data, numDataRows, numDataCols)
+  if (matrix.dtype === dt.ERROR) { return matrix }
+
   return Object.freeze({
     value: { corner, rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
     unit: matrix.unit,
@@ -234,11 +290,10 @@ const display = (value, formatSpec, decimalFormat, suffix = "") => {
 const displayAlt = (value, formatSpec, decimalFormat, suffix = "") => {
   // A Hurmet literal, used both for screen-reader text and for the saved Markdown file.
   const rows = rowsOf(value.data, value.dtype)
-  const hasRowNames = Boolean(value.rowNames)
-  let str = "(: " + (hasRowNames ? quote(value.corner || "") + ": " : "") +
-    value.columnNames.map(quote).join(", ")
+  // Every row begins with its name. Without row names, each name is "".
+  let str = "(: " + quote(value.corner || "") + ", " + value.columnNames.map(quote).join(", ")
   for (let i = 0; i < rows.length; i++) {
-    str += "; " + (hasRowNames ? quote(value.rowNames[i]) + ": " : "")
+    str += "; " + quote(value.rowNames ? value.rowNames[i] : "") + ", "
     str += rows[i].map(e => Matrix.elementDisplay(e, value.dtype, formatSpec,
       decimalFormat, "literal") + suffix).join(", ")
   }
@@ -247,6 +302,7 @@ const displayAlt = (value, formatSpec, decimalFormat, suffix = "") => {
 
 export const LabeledMatrix = Object.freeze({
   fromArgs,
+  fromLiteral,
   isNumeric,
   withData,
   unwrap,
