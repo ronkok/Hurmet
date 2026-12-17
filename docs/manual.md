@@ -7,7 +7,7 @@
    <link rel="manifest" href="/app.webmanifest">
    <link rel="icon" href="/images/favicon.svg">
    <link rel="stylesheet" href="/docStyles.min.css">
-   <script>globalThis.currencyRates = {"USD":"1.0990","JPY":"174.35","CZK":"24.469","DKK":"7.4746","GBP":"0.83735","HUF":"373.55","PLN":"4.4583","RON":"5.3493","SEK":"11.2125","CHF":"0.9223","ISK":"137.20","NOK":"10.7180","TRY":"55.5788","AUD":"1.6487","BRL":"6.5259","CAD":"1.5723","CNY":"7.3388","HKD":"8.6150","IDR":"20071.37","ILS":"3.6737","INR":"101.8500","KRW":"1472.04","MXN":"20.9547","MYR":"4.5196","NZD":"1.9968","PHP":"70.091","SGD":"1.4160","THB":"37.262","ZAR":"19.1987","EUR":"1.0"}</script>
+   <script>globalThis.currencyRates = {"USD":"1.0733","JPY":"173.92","CZK":"24.494","DKK":"7.4758","GBP":"0.83685","HUF":"368.45","PLN":"4.4655","RON":"5.3463","SEK":"11.3465","CHF":"0.9321","ISK":"136.60","NOK":"10.8450","TRY":"55.0071","AUD":"1.6661","BRL":"6.2064","CAD":"1.5490","CNY":"7.1896","HKD":"8.4080","IDR":"19765.89","ILS":"3.6025","INR":"98.7385","KRW":"1439.89","MXN":"21.2325","MYR":"4.4864","NZD":"2.0054","PHP":"68.759","SGD":"1.3963","THB":"36.460","ZAR":"18.8728","EUR":"1.0"}</script>
 </head>
 
 <body>
@@ -2514,6 +2514,8 @@ text  [_x_, _y_], "_string_"<span class="optional">, position</span>
   _position_ can be "above", "below", "middle", "left", "right", "aboveleft",
   "aboveright", "belowleft", or "belowright". The default is "middle".
   "leaderleft" and "leaderright" write the first line of text level with the point.
+  "vertical" writes the text centered on the point and turned 90° counterclockwise,
+  so it reads from the bottom up.
 
   The string can be styled with Markdown inline styles: \__italic_\_, \*\***bold**\*\*,
   \``code`\`, `~`~subscript~`~`, `^`^superscript^`^`, and `~~`~~strikethrough~~`~~`.

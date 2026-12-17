@@ -7,7 +7,7 @@
    <link rel="manifest" href="/app.webmanifest">
    <link rel="icon" href="/images/favicon.svg">
    <link rel="stylesheet" href="/docStyles.min.css">
-   <script>globalThis.currencyRates = {"USD":"1.0990","JPY":"174.35","CZK":"24.469","DKK":"7.4746","GBP":"0.83735","HUF":"373.55","PLN":"4.4583","RON":"5.3493","SEK":"11.2125","CHF":"0.9223","ISK":"137.20","NOK":"10.7180","TRY":"55.5788","AUD":"1.6487","BRL":"6.5259","CAD":"1.5723","CNY":"7.3388","HKD":"8.6150","IDR":"20071.37","ILS":"3.6737","INR":"101.8500","KRW":"1472.04","MXN":"20.9547","MYR":"4.5196","NZD":"1.9968","PHP":"70.091","SGD":"1.4160","THB":"37.262","ZAR":"19.1987","EUR":"1.0"}</script>
+   <script>globalThis.currencyRates = {"USD":"1.0846","JPY":"174.25","CZK":"24.485","DKK":"7.4739","GBP":"0.83490","HUF":"368.80","PLN":"4.4483","RON":"5.3502","SEK":"11.2315","CHF":"0.9278","ISK":"137.00","NOK":"10.6955","TRY":"55.3539","AUD":"1.6488","BRL":"6.2513","CAD":"1.5469","CNY":"7.2381","HKD":"8.4939","IDR":"19955.01","ILS":"3.5457","INR":"100.3690","KRW":"1430.54","MXN":"21.5791","MYR":"4.4930","NZD":"2.0072","PHP":"69.620","SGD":"1.4028","THB":"36.725","ZAR":"18.8969","EUR":"1.0"}</script>
 </head>
 <body>
 <main>
@@ -1044,7 +1044,7 @@ end</code></pre><p>… which results in this plot …</p>
 <dd><p>Draws an image with corners at points <em>x</em>, <em>y</em> and <em>u</em>, <em>v</em>. <em>rotation</em> turns it clockwise about its center, in degrees. If <em>mirrored</em> is true, the image is flipped top to bottom before it is rotated.</p></dd>
 <dt id='text-[<em>x</em>,-<em>y</em>],-&quot;<em>string</em>&quot;<span-class="optional">,-position</span>'>text  [<em>x</em>, <em>y</em>], &quot;<em>string</em>&quot;<span class="optional">, position</span></dt>
 <dd><p>Writes the string at a point keyed to coordinates <em>x</em>, <em>y</em>.</p>
-<p><em>position</em> can be &quot;above&quot;, &quot;below&quot;, &quot;middle&quot;, &quot;left&quot;, &quot;right&quot;, &quot;aboveleft&quot;, &quot;aboveright&quot;, &quot;belowleft&quot;, or &quot;belowright&quot;. The default is &quot;middle&quot;. &quot;leaderleft&quot; and &quot;leaderright&quot; write the first line of text level with the point.</p>
+<p><em>position</em> can be &quot;above&quot;, &quot;below&quot;, &quot;middle&quot;, &quot;left&quot;, &quot;right&quot;, &quot;aboveleft&quot;, &quot;aboveright&quot;, &quot;belowleft&quot;, or &quot;belowright&quot;. The default is &quot;middle&quot;. &quot;leaderleft&quot; and &quot;leaderright&quot; write the first line of text level with the point. &quot;vertical&quot; writes the text centered on the point and turned 90° counterclockwise, so it reads from the bottom up.</p>
 <p>The string can be styled with Markdown inline styles: _<em>italic</em>_, **<strong>bold</strong>**, `<code>code</code>`, <code>~</code><sub>subscript</sub><code>~</code>, <code>^</code><sup>superscript</sup><code>^</code>, and <code>~~</code><del>strikethrough</del><code>~~</code>. A string can span several lines.</p></dd>
 <dt id='dot-[<em>x</em>,-<em>y</em>]<span-class="optional">,-"label",-position</span>'>dot  [<em>x</em>, <em>y</em>]<span class="optional">, "label", position</span></dt>
 <dd><p>Draws a dot with an optional label. The dot’s outline takes the current stroke and its inside takes the current fill, so <code>fill &quot;none&quot;</code> gives a hollow dot.</p>

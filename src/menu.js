@@ -616,6 +616,27 @@ ${savedPathData.body}`
   }
 }
 
+// For the Save button in the Sketch dialog. Return a function that saves the document
+// with a sketch's new source in it, or null if the document has no file to re-save to.
+// `getTarget` returns the { node, pos } of the sketch being edited, or {} for a new sketch.
+// The open document is not changed. The sketch goes into it when Sketch closes.
+// placeSketch dispatches to a stand-in view, which just collects the new state.
+export function sketchSaver(view, getTarget = () => ({})) {
+  const attrs = view.state.doc.attrs
+  if (!(window.showOpenFilePicker && attrs.saveIsValid && attrs.fileHandle)) { return null }
+  return source => {
+    const { node = null, pos = null } = getTarget()
+    if (node && pos == null) { return } // The sketch is no longer in the document.
+    const standIn = {
+      state: view.state,
+      dispatch(tr) { this.state = this.state.apply(tr) },
+      focus() {}
+    }
+    placeSketch(standIn, source, node, pos)
+    saveFileAsMarkdown(standIn.state, standIn)
+  }
+}
+
 function saveFile() {
   return new MenuItem({
     title: window.showOpenFilePicker
@@ -919,7 +940,7 @@ function insertSketch(nodeType) {
     enable(state) { return canInsert(state, nodeType) },
     run(state, _, view) {
       // Cancel, or an empty sketch, inserts nothing.
-      openSketch("", source => placeSketch(view, source))
+      openSketch("", source => placeSketch(view, source), sketchSaver(view))
     }
   })
 }

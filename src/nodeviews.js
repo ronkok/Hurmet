@@ -9,6 +9,7 @@ import { StepMap } from "prosemirror-transform"
 import hurmet from "./hurmet"
 import { openSketch } from "./sketch/sketch.js"
 import { placeSketch } from "./placeSketch"
+import { sketchSaver } from "./menu"
 import { figureSketchSource } from "./sketchSource"
 
 export class CalcView {
@@ -108,7 +109,7 @@ export class SketchView {
       const pos = this.getPos()
       if (pos == null) { return }
       placeSketch(this.outerView, source, this.node, pos)
-    })
+    }, sketchSaver(this.outerView, () => ({ node: this.node, pos: this.getPos() })))
   }
 
   deselectNode() {

@@ -282,8 +282,8 @@ const endDirection = (p, q, r) => {
 
 
 // A text position, as in Sketch: e.g., "above", "belowright", "leaderleft".
-// The default is "middle".
-const textPositionRegEx = /^(?:above|leader|middle|below)?(?:left|right)?$/
+// The default is "middle". "vertical" is "middle" text turned 90° CCW.
+const textPositionRegEx = /^(?:vertical|(?:above|leader|middle|below)?(?:left|right)?)$/
 
 // In a string, scanFunction in module.js writes a line break as ␤ (U+2424).
 const lineBreakInString = /␤/g
@@ -299,6 +299,8 @@ const textLocal = (svg, p, str, pos, style = {}) => {
   const lines = str.replace(lineBreakInString, "\n").split("\n")
   const numLines = lines.length
   let [x, y] = toPx(attrs, p[0], p[1])
+  // Vertical text turns 90° CCW about p. In px, the y-axis points down, so CCW is negative.
+  const transform = position === "vertical" ? `rotate(-90, ${x}, ${y})` : null
   // Each line's y is at the line's middle (dominant-baseline="middle").
   if (position.includes("above")) {
     y -= fontsize * (1.2 * (numLines - 1) + 0.7)
@@ -325,6 +327,7 @@ const textLocal = (svg, p, str, pos, style = {}) => {
   textNode.attrs.fill = fontcolor
   textNode.attrs["text-anchor"] = textanchor
   textNode.attrs["dominant-baseline"] = "middle"
+  if (transform) { textNode.attrs.transform = transform }
 
   // Each line is a series of <tspan> nodes, one per Markdown mark node. Each line's
   // first tspan returns to x and moves down 1.2 em. A blank line has no tspan, so its
@@ -638,8 +641,13 @@ const elementPoints = el => {
       const halfH = Math.hypot(m[1] * rx, m[3] * ry)
       return [[cx - halfW, cy - halfH], [cx + halfW, cy + halfH]]
     }
-    case "text":
-      return textBox(el) || []
+    case "text": {
+      // A box's corners, mapped through the text's transform (vertical text).
+      const box = textBox(el)
+      if (!box) { return [] }
+      const [[x0, y0], [x1, y1]] = box
+      return [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(p => applyMatrix(m, p))
+    }
     default:
       return []
   }

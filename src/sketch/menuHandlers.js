@@ -117,6 +117,8 @@ export const scaleElement = (el, factor, anchor, scaleFactor) => {
     )
     newEl.attrs.x = textPoint.x
     newEl.attrs.y = -1 * textPoint.y
+    // Vertical text turns about its model point, which just moved.
+    newEl.attrs.transform = text.textTransform(el.position, newModelPoint)
     newEl.modelPoint = newModelPoint
     newEl.boundingBox = text.getTextBoundingBox(el.text, newModelPoint, localAppState)
   } else if ('x' in el.attrs) { // e.g., rect, image
@@ -218,6 +220,109 @@ const isometric = (face, appState, domRefs, dwg) => {
     skipped.forEach(kind => { counts[kind] = (counts[kind] || 0) + 1 })
     const list = Object.entries(counts).map(([kind, n]) => `${n} ${kind}${n > 1 ? 's' : ''}`).join(', ')
     alert(`These can't be projected yet, and were left as they were: ${list}.`)
+  }
+  return null
+}
+
+// --- Edit | Lengthen ------------------------------------------------------
+
+// Lines whose ends differ by less than this, in x or y, count as vertical or
+// horizontal, so they have no left/right or upper/lower end.
+const lengthenTolerance = 1e-9
+
+// The new attrs for a line, lengthened by `len` at `end`, or null if the line
+// has no such end, or undefined if shortening would make it vanish or reverse.
+// The model is y-up, so the upper end has the larger y.
+const lengthenLine = (attrs, end, len) => {
+  const { x1, y1, x2, y2 } = attrs
+  const lineLength = Math.hypot(x2 - x1, y2 - y1)
+  if (lineLength === 0) { return null }
+  const ux = (x2 - x1) / lineLength
+  const uy = (y2 - y1) / lineLength
+  let move1 = false
+  let move2 = false
+  switch (end) {
+    case 'left':
+    case 'right': {
+      if (Math.abs(x2 - x1) < lengthenTolerance) { return null }
+      const firstIsLeft = x1 < x2
+      move1 = (end === 'left') === firstIsLeft
+      move2 = !move1
+      break
+    }
+    case 'upper':
+    case 'lower': {
+      if (Math.abs(y2 - y1) < lengthenTolerance) { return null }
+      const firstIsLower = y1 < y2
+      move1 = (end === 'lower') === firstIsLower
+      move2 = !move1
+      break
+    }
+    case 'both':
+      move1 = true
+      move2 = true
+      break
+  }
+  const newLength = lineLength + (move1 && move2 ? 2 * len : len)
+  if (newLength <= lengthenTolerance) { return undefined }
+  const newAttrs = { x1, y1, x2, y2 }
+  if (move1) { newAttrs.x1 = x1 - ux * len; newAttrs.y1 = y1 - uy * len }
+  if (move2) { newAttrs.x2 = x2 + ux * len; newAttrs.y2 = y2 + uy * len }
+  return newAttrs
+}
+
+// The new attrs for an axis-aligned rect. "Both ends" means both ends of its
+// longer direction. Returns undefined if shortening would make it vanish.
+const lengthenRect = (attrs, end, len) => {
+  let { x, y, width, height } = attrs
+  if (end === 'both') { end = width >= height ? 'leftRight' : 'upperLower' }
+  switch (end) {
+    case 'left': x -= len; width += len; break
+    case 'right': width += len; break
+    case 'upper': height += len; break
+    case 'lower': y -= len; height += len; break
+    case 'leftRight': x -= len; width += 2 * len; break
+    case 'upperLower': y -= len; height += 2 * len; break
+  }
+  if (width <= lengthenTolerance || height <= lengthenTolerance) { return undefined }
+  return { x, y, width, height }
+}
+
+// Lengthen (or, for a negative length, shorten) the selected lines and rects at
+// `end`: left, right, upper, lower, or both. Other elements are ignored, and so
+// are the lines of dimension strings, arrows, and labeled dots.
+const lengthen = (end, appState, domRefs, dwg) => {
+  const len = utils.readLength(domRefs.inputBox.textContent, appState)
+  if (isNaN(len)) {
+    alert("Write a valid length into the input box.")
+    return null
+  }
+  if (len === 0) { return null }
+  let numChanged = 0
+  let numTooShort = 0
+  appState.selection.forEach(el => {
+    if (groups.isLeafGroupMember(el)) { return }
+    let newAttrs = null
+    if (el.tag === 'line') {
+      newAttrs = lengthenLine(el.attrs, end, len)
+    } else if (el.tag === 'rect') {
+      newAttrs = lengthenRect(el.attrs, end, len)
+    }
+    if (newAttrs === undefined) {
+      numTooShort += 1
+    } else if (newAttrs) {
+      dwgMgr.reviseAttributesOfChild(dwg, el.attrs.id, newAttrs)
+      numChanged += 1
+    }
+  })
+  if (numChanged > 0) {
+    // A resize handle would still mark a rect's or line's old corners.
+    dwgMgr.clearTempElements(dwg)
+    recordHistory(null, dwg)
+    rebuildIntersectPoints(dwg)
+  }
+  if (numTooShort > 0) {
+    alert(`${numTooShort} element${numTooShort > 1 ? 's were' : ' was'} too short to shorten by that much, and ${numTooShort > 1 ? 'were' : 'was'} left as ${numTooShort > 1 ? 'they were' : 'it was'}.`)
   }
   return null
 }
@@ -466,6 +571,21 @@ export const actions = Object.freeze({
     },
     isoRight(appState, domRefs, dwg) {
       return isometric('right', appState, domRefs, dwg)
+    },
+    lengthenLeft(appState, domRefs, dwg) {
+      return lengthen('left', appState, domRefs, dwg)
+    },
+    lengthenRight(appState, domRefs, dwg) {
+      return lengthen('right', appState, domRefs, dwg)
+    },
+    lengthenUpper(appState, domRefs, dwg) {
+      return lengthen('upper', appState, domRefs, dwg)
+    },
+    lengthenLower(appState, domRefs, dwg) {
+      return lengthen('lower', appState, domRefs, dwg)
+    },
+    lengthenBoth(appState, domRefs, dwg) {
+      return lengthen('both', appState, domRefs, dwg)
     },
     editElement(appState, domRefs, dwg) {
       if (appState.selection.length === 0) {

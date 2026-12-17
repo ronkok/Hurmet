@@ -1071,6 +1071,19 @@ div.warning > *:first-child::before {
  
  @supports (not (-moz-appearance: none)) {
    /* Chromium and WebKit */
+   /* \overline and \underline. Firefox stretches the <mo>. Here, draw a border instead. */
+   .tml-overline {
+     padding: 0.1em 0 0 0;
+     border-top: 0.065em solid;
+   }
+   .tml-underline {
+     padding: 0 0 0.1em 0;
+     border-bottom: 0.065em solid;
+   }
+   .tml-overline > mo:last-child,
+   .tml-underline > mo:last-child {
+     display: none;
+   }
    /* prime vertical alignment */
    mo.tml-prime {
      font-family: Temml;
@@ -1169,16 +1182,6 @@ div.warning > *:first-child::before {
    menclose {
      position: relative;
      padding: 0.5ex 0ex;
-   }
-   
-   .tml-overline {
-     padding: 0.1em 0 0 0;
-     border-top: 0.065em solid;
-   }
- 
-   .tml-underline {
-     padding: 0 0 0.1em 0;
-     border-bottom: 0.065em solid;
    }
  
    .tml-cancel {
@@ -1312,7 +1315,7 @@ div.warning > *:first-child::before {
  
  /* Default mtd top padding is 0.5ex per MathML-Core and user-agent CSS */
  /* We adjust for jot and small */
- mtable.tml-jot mtd {
+ mtable.tml-jot > mtr > mtd {
    padding-top: 0.7ex;
    padding-bottom: 0.7ex;
  }
@@ -1328,7 +1331,7 @@ div.warning > *:first-child::before {
    math > mrow { padding: 0 }
    /* Adjust Firefox spacing between array rows */
    mtd, mtable.tml-small mtd { padding-top: 0; padding-bottom: 0; }
-   mtable.tml-jot mtd { padding-top: 0.2ex; padding-bottom: 0.ex; }
+   mtable.tml-jot > mtr > mtd { padding-top: 0.2ex; padding-bottom: 0.2ex; }
  }
  
  /* AMS environment auto-numbering via CSS counter. */

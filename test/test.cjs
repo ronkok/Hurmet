@@ -1013,6 +1013,13 @@ H~2~O", "aboveright"  # a comment`)
     lastChild(svg).attrs["text-anchor"]]), json([10 - 0.3 * 13.33, 50 + 0.8 * 13.33, "end"]))
   svg = svgOf(`frame 200, 100\nscene 1, "px", 0, 0\ntext [10, 50], "a\nb", "leaderleft"`)
   check("leader text", lastChild(svg).attrs.y, 50)
+  // Vertical text is middle text turned 90° CCW about its point.
+  svg = svgOf(`frame 200, 100\nscene 1, "px", 0, 0\ntext [10, 50], "a", "vertical"`)
+  check("vertical text", json([lastChild(svg).attrs.x, lastChild(svg).attrs.y,
+    lastChild(svg).attrs["text-anchor"], lastChild(svg).attrs.transform]),
+  json([10, 50, "middle", "rotate(-90, 10, 50)"]))
+  svg = svgOf(`frame 200, 100\nscene 1, "px", 0, 0\ntext [10, 50], "a", "middle"`)
+  check("middle text has no transform", lastChild(svg).attrs.transform, undefined)
   check("invalid text position", isError(`frame 100, 100\ntext [1, 1], "a", "upward"`), true)
 
   // Markers are drawn inline with Sketch's geometry, sized by stroke width, in the
@@ -1146,6 +1153,8 @@ H~2~O", "aboveright"  # a comment`)
     json([108, 58, "-4 396 108 58", "right"]))
   check("fit text", sizeOf(svgOf(big + `text [0, 0], "abc", "right"`)),
     json([32, 24, "-0.001 488.002 32 24", "right"]))
+  check("fit vertical text", sizeOf(svgOf(big + `text [0, 0], "abc", "vertical"`)),
+    json([24, 32, "-11.998 484.003 24 32", "right"]))
   check("fit rotated ellipse", sizeOf(svgOf(big + `ellipse [100, 100], 40, 10, 90`)),
     json([28, 88, "86 356 28 88", "right"]))
   check("grid keeps the frame", sizeOf(svgOf(big + `grid 10, 10\nrect (10, 10; 110, 60)`)),

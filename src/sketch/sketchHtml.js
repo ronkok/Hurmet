@@ -283,7 +283,7 @@ export const sketchCss = `
   padding: 0.3em 0.5em;
 }
 .menu-edit {
-  min-width: 150px;
+  min-width: 170px;
 }
 
 /* A thin line between groups of menu buttons. */
@@ -332,6 +332,18 @@ export const sketchCss = `
 .menu-btn:hover {
   background: #e6f2ff;
   color: #0078d7;
+}
+
+/* Save is disabled when the document has no file to save to. */
+.menu-btn:disabled {
+  color: #aaa;
+  background: none;
+  cursor: default;
+}
+
+/* The Sketch menu heading blinks during a save, so the author sees it happen. */
+.menu-heading.saving {
+  background: #cde6ff;
 }
 
 /* Overlay menu-dialogs above the UI, without displacing layout */
@@ -512,6 +524,26 @@ export const sketchCss = `
   width: 100%;
   min-width: 100px;
   /* Optional: adjust padding as needed */
+}
+
+/* Edit | Lengthen: a disclosure that opens its commands in place. */
+/* A summary inherits the page's font, but the buttons get the browser's
+   button font (Arial in Chromium), so name it to match them. */
+.menu-details summary {
+  margin: 0.15em 0;
+  font-family: Arial, sans-serif;
+  font-size: 12pt;
+  color: #222;
+  cursor: pointer;
+}
+
+.menu-details summary:hover {
+  background: #e6f2ff;
+  color: #0078d7;
+}
+
+.menu-details .menu-btn {
+  padding-left: 1.2em;
 }
 
 .menu-dropdown .menu-btn .key-hint {
@@ -745,12 +777,14 @@ export const sketchHtml = `
               </svg>
               <span class="key-hint">D</span>
             </button>
-            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
-              <svg width="32" height="32" viewBox="-1 -1 18 18">
-                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
-                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
-                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
+            <button type="button" class="palette-btn" title="Measure area&#10;Multi-click. Double-click to finalize." data-tool="measure-area" data-key="">
+              <svg width="32" height="32" viewBox="0 0 32 32">
+                <defs><clipPath id="measure-area-icon-clip"><path d="M15 8 H24 V24 H8 V15 Z"/></clipPath></defs>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="#f5f5f5"/>
+                <path d="M-26 32 L6 0 M-21 32 L11 0 M-16 32 L16 0 M-11 32 L21 0 M-6 32 L26 0 M-1 32 L31 0 M4 32 L36 0 M9 32 L41 0 M14 32 L46 0 M19 32 L51 0 M24 32 L56 0 M29 32 L61 0" stroke="#222" stroke-width="1" clip-path="url(#measure-area-icon-clip)"/>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="none" stroke="#222" stroke-width="2" stroke-linejoin="round"/>
               </svg>
+              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Line&#10;Click-click" data-tool="line" data-key="L">
               <svg width="32" height="32" viewBox="0 0 32 32">
@@ -886,12 +920,12 @@ export const sketchHtml = `
               </svg>
               <span class="key-hint"></span>
             </button>
-            <button type="button" class="palette-btn" title="Lengthen|Shorten&#10;Write a distance and click on a line" data-tool="extend" data-key="">
-              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="2" y1="24" x2="17" y2="9" stroke="#000" stroke-width="2" />
-                <line x1="17" y1="9" x2="22" y2="4" stroke="#00e676" stroke-width="2" />
+            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
+              <svg width="32" height="32" viewBox="-1 -1 18 18">
+                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
+                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
+                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
               </svg>
-              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Erase Line Segment&#10;Click" data-tool="erase" data-key="">
               <svg width="24" height="24" viewBox="0 0 20 20">
@@ -1052,8 +1086,9 @@ export const sketchHtml = `
             <button class="menu-btn" data-menu="properties">Sketch Properties…</button>
             <button class="menu-btn" data-menu="shape">Shape Library…</button>
             <button class="menu-btn" data-menu="editSource">Edit source</button>
+            <button class="menu-btn keyed" data-menu="save" title="Save the Hurmet document, with this sketch as it is now, to its file. Sketch stays open.">Save<span class="shortcut">Ctrl S</span></button>
             <button class="menu-btn" data-menu="close" title="Close Sketch and write the sketch into the Hurmet document.">Close</button>
-            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened.">Cancel</button>
+            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened or was last saved.">Cancel</button>
           </div>
           <div id="shape-library-dialog" class="menu-dialog">
             <div class="shape-library-heading">Recent</div>
@@ -1146,28 +1181,6 @@ export const sketchHtml = `
             </div>
           </div>
         </div>
-        <div id="edit-menu" class="menu-section"><!--Edit-->
-          <button type="button" class="menu-heading">
-            Edit <span class="menu-caret">&#9660;</span>
-          </button>
-          <div class="menu-dropdown menu-edit">
-            <button class="menu-btn" data-menu="group">Group</button>
-            <button class="menu-btn" data-menu="ungroup">Ungroup</button>
-            <button class="menu-btn" data-menu="moveToFront">Move to front</button>
-            <button class="menu-btn" data-menu="moveToBack">Move to back</button>
-            <button class="menu-btn" data-menu="isoTop">…to Isometric Top</button>
-            <button class="menu-btn" data-menu="isoRight">…to Isometric Right</button>
-            <button class="menu-btn" data-menu="isoLeft">…to Isometric Left</button>
-            <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
-            <hr class="menu-separator">
-            <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
-            <button class="menu-btn keyed" data-menu="redo" title="Redo the last change that was undone.">Redo<span class="shortcut">Ctrl Y</span></button>
-            <button class="menu-btn keyed" data-menu="cut" title="Copy the selected shapes to the clipboard, then delete them.">Cut<span class="shortcut">Ctrl X</span></button>
-            <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
-            <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
-            <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
-          </div>
-        </div>
         <div id="zoom-menu" class="menu-section"><!--Zoom-->
           <button type="button" class="menu-heading">
             Zoom <span class="menu-caret">&#9660;</span>
@@ -1180,6 +1193,39 @@ export const sketchHtml = `
             <button class="menu-btn" data-menu="extents">Extents</button>
             <button class="menu-btn" data-menu="selection">Selection</button>
             <button class="menu-btn" data-menu="previous">Previous</button>
+          </div>
+        </div>
+        <div id="edit-menu" class="menu-section"><!--Edit-->
+          <button type="button" class="menu-heading">
+            Edit <span class="menu-caret">&#9660;</span>
+          </button>
+          <div class="menu-dropdown menu-edit">
+            <button class="menu-btn" data-menu="group">Group</button>
+            <button class="menu-btn" data-menu="ungroup">Ungroup</button>
+            <button class="menu-btn" data-menu="moveToFront">Move to front</button>
+            <button class="menu-btn" data-menu="moveToBack">Move to back</button>
+            <details class="menu-details">
+              <summary>Transform</summary>
+              <button class="menu-btn" data-menu="isoTop">into Isometric Top</button>
+              <button class="menu-btn" data-menu="isoRight">into Isometric Right</button>
+              <button class="menu-btn" data-menu="isoLeft">into Isometric Left</button>
+            </details>
+            <details class="menu-details">
+              <summary title="Lengthen all selected lines by the value in the input box.&#10;Write a negative number to shorten.">Lengthen</summary>
+              <button class="menu-btn" data-menu="lengthenLeft">left end(s)</button>
+              <button class="menu-btn" data-menu="lengthenRight">right end(s)</button>
+              <button class="menu-btn" data-menu="lengthenUpper">upper end(s)</button>
+              <button class="menu-btn" data-menu="lengthenLower">lower end(s)</button>
+              <button class="menu-btn" data-menu="lengthenBoth">both ends</button>
+            </details>
+            <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
+            <hr class="menu-separator">
+            <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
+            <button class="menu-btn keyed" data-menu="redo" title="Redo the last change that was undone.">Redo<span class="shortcut">Ctrl Y</span></button>
+            <button class="menu-btn keyed" data-menu="cut" title="Copy the selected shapes to the clipboard, then delete them.">Cut<span class="shortcut">Ctrl X</span></button>
+            <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
+            <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
+            <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
           </div>
         </div>
         <div class="menu-section"><!--Stroke-->
@@ -1524,6 +1570,7 @@ export const sketchHtml = `
             <option value="middle" selected>Middle</option>
             <option value="left">Left</option>
             <option value="right">Right</option>
+            <option value="vertical">Vertical</option>
           </select>
           <!-- Values are px: 1 pt = 4/3 px -->
           <select id="font-size" title="Font size">

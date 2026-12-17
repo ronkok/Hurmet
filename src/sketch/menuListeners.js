@@ -15,6 +15,7 @@ import { shapeLibrary } from './shapeLibrary.js'
 import { sketchProperties } from './sketchProperties.js'
 import { shapePreview } from './shapePreview.js'
 import { singleClickPreview } from './singleClickPreview.js'
+import { isAreaText } from './measureAreaTool.js'
 
 // Event listeners and handlers for menus and palettes.
 
@@ -124,15 +125,15 @@ function cancelSnapAndLock(appState) {
   appState.lock = 'unlock'
 }
 
-const circleCursors = ['offset', 'erase', 'reference', 'trim', 'extend', 'chamfer', 'fillet', 'join'];
+const circleCursors = ['offset', 'erase', 'reference', 'trim', 'chamfer', 'fillet', 'join'];
 
 // Switching to any of these tools starts a fresh drawing/editing operation
 // that shouldn't inherit a leftover selection, temporary-layer content
 // (dimension points, trim reference line, resize handles), or local-coord
 // display from whatever was active before. See clearTempAndSelection in workingState.js.
 const toolsThatClearWorkingState = [
-  'measure', 'image', 'line', 'polyline', 'rect', 'oval', 'polygon', 'library',
-  'arrow', 'dimension', 'text', 'trim', 'join', 'fillet', 'extend', 'erase'
+  'measure', 'measure-area', 'image', 'line', 'polyline', 'rect', 'oval', 'polygon', 'library',
+  'arrow', 'dimension', 'text', 'trim', 'join', 'fillet', 'erase'
 ];
 
 const dashFromType = {
@@ -150,7 +151,7 @@ const linecapFromType = {
   border: 'butt'
 }
 
-const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'extend', 'angular-array', 'resize', 'image'];
+const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'angular-array', 'resize', 'image'];
 
 const init = (document, appState, domRefs, dwg) => {
   
@@ -209,7 +210,8 @@ const init = (document, appState, domRefs, dwg) => {
           domRefs.cancelButton.classList.remove('visible')
           domRefs.okButton.classList.remove('visible')  
         }
-        domRefs.inputBox.textContent = ''
+        // Keep a Measure Area result until the next area measurement starts.
+        if (!isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = '' }
         domRefs.inputBox.blur()
       }
       if (!domRefs.okButton.classList.contains('visible')) {
@@ -687,7 +689,8 @@ const handleKeyDown = (event, document, appState, domRefs, dwg, tool = null) => 
       .find(btn => (btn.getAttribute('data-key') || '').toLowerCase() === event.key.toLowerCase())
     toolBtn.click()
     if (appState.tool !== previousTool && appState.tool !== 'text') {
-      inputBox.textContent = ''
+      // Keep a Measure Area result, as a palette button click does.
+      if (!isAreaText(inputBox.textContent)) { inputBox.textContent = '' }
       inputBox.blur()
     }
     if (appState.tool !== previousTool) {

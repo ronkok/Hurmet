@@ -27388,8 +27388,8 @@ const endDirection = (p, q, r) => {
 
 
 // A text position, as in Sketch: e.g., "above", "belowright", "leaderleft".
-// The default is "middle".
-const textPositionRegEx$2 = /^(?:above|leader|middle|below)?(?:left|right)?$/;
+// The default is "middle". "vertical" is "middle" text turned 90° CCW.
+const textPositionRegEx$2 = /^(?:vertical|(?:above|leader|middle|below)?(?:left|right)?)$/;
 
 // In a string, scanFunction in module.js writes a line break as ␤ (U+2424).
 const lineBreakInString$1 = /␤/g;
@@ -27405,6 +27405,8 @@ const textLocal = (svg, p, str, pos, style = {}) => {
   const lines = str.replace(lineBreakInString$1, "\n").split("\n");
   const numLines = lines.length;
   let [x, y] = toPx(attrs, p[0], p[1]);
+  // Vertical text turns 90° CCW about p. In px, the y-axis points down, so CCW is negative.
+  const transform = position === "vertical" ? `rotate(-90, ${x}, ${y})` : null;
   // Each line's y is at the line's middle (dominant-baseline="middle").
   if (position.includes("above")) {
     y -= fontsize * (1.2 * (numLines - 1) + 0.7);
@@ -27431,6 +27433,7 @@ const textLocal = (svg, p, str, pos, style = {}) => {
   textNode.attrs.fill = fontcolor;
   textNode.attrs["text-anchor"] = textanchor;
   textNode.attrs["dominant-baseline"] = "middle";
+  if (transform) { textNode.attrs.transform = transform; }
 
   // Each line is a series of <tspan> nodes, one per Markdown mark node. Each line's
   // first tspan returns to x and moves down 1.2 em. A blank line has no tspan, so its
@@ -27744,8 +27747,13 @@ const elementPoints = el => {
       const halfH = Math.hypot(m[1] * rx, m[3] * ry);
       return [[cx - halfW, cy - halfH], [cx + halfW, cy + halfH]]
     }
-    case "text":
-      return textBox(el) || []
+    case "text": {
+      // A box's corners, mapped through the text's transform (vertical text).
+      const box = textBox(el);
+      if (!box) { return [] }
+      const [[x0, y0], [x1, y1]] = box;
+      return [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(p => applyMatrix(m, p))
+    }
     default:
       return []
   }
@@ -37997,6 +38005,18 @@ const isOrphan = (nextElement, attrs) => {
           attrs.tocAdjustment < imageBottom - attrs.pageTop)
 };
 
+const isListOrphan = (list, bottom, attrs) => {
+  // Does the list overflow the page with fewer than two of its items on this page?
+  const yMax = attrs.pageTop + attrs.pageHeight - attrs.headerHeight -
+               attrs.ftNote.pageNotesHeight - attrs.ftNote.elemNotesHeight -
+               attrs.tocAdjustment;
+  if (bottom <= yMax) { return false } // The whole list fits.
+  const items = list.children;
+  if (items.length === 0) { return false }
+  const secondItem = items[Math.min(1, items.length - 1)];
+  return secondItem.getBoundingClientRect().bottom > yMax
+};
+
 const populatePage = (startElement, endElement, header, destination, attrs) => {
   // Create a page in `print-div` and populate it with elements.
   const page = document.createDocumentFragment();
@@ -38114,7 +38134,10 @@ const turnThePage = (topElement, attrs, editor) => {
   attrs.pageTopOffset = attrs.pageBottomOffset;
   attrs.pageBottomChild = -1;
   attrs.pageBottomOffset = 0;
-  return [topElement, null]
+  // A content element that starts the new page is part of that page.
+  // A page break is not, so a page that begins with one starts empty.
+  const isEmpty = !topElement || topElement.classList.contains("page-break");
+  return [topElement, isEmpty ? null : topElement]
 };
 
 const containsPageBreak = element => {
@@ -38129,8 +38152,9 @@ function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (child.classList.contains("page-break")) {
-        populatePage(startElement, endElement, header, destination, attrs)
-        ;[startElement, endElement] = turnThePage(child, attrs, editor);
+        // Skip the current page if it is empty, e.g. two page breaks in a row.
+        if (endElement) { populatePage(startElement, endElement, header, destination, attrs); }
+[startElement, endElement] = turnThePage(child, attrs, editor);
         continue
       }
       const bottom = bottomOf(child);
@@ -38149,18 +38173,22 @@ function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
       // Find out if child contains any footnotes.
       getElementFootnoteData(child, attrs, ctx);
 
-      if (child.tagName === "H1" && rect.top - attrs.pageTop > 0.75 * attrs.pageHeight) {
+      // The first three checks start a new page, so they apply only to a page
+      // that already holds something (endElement is non-null).
+      if (endElement && child.tagName === "H1" &&
+          rect.top - attrs.pageTop > 0.75 * attrs.pageHeight) {
         // Prevent an H1 heading near the bottom of the page. Start a new page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor);
 
-      } else if (headsRegEx.test(child.tagName) && isOrphan(nextElement, attrs)) {
+      } else if (endElement && headsRegEx.test(child.tagName) &&
+                 isOrphan(nextElement, attrs)) {
         // Prevent a heading directly above an orphan. Start a new page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor);
 
-      } else if ((child.tagName === "OL" || child.tagName === "UL") &&
-                  rect.botton - attrs.pageTop < 32) {
+      } else if (endElement && (child.tagName === "OL" || child.tagName === "UL") &&
+                 isListOrphan(child, bottom, attrs)) {
         // Prevent a list orphan. Insist on more than one item on a page.
         populatePage(startElement, endElement, header, destination, attrs)
         ;[startElement, endElement] = turnThePage(child, attrs, editor);
@@ -38197,6 +38225,11 @@ function paginate(view, tocSchema, purpose, tocStartLevel, tocEndLevel) {
           populatePage(startElement, child, header, destination, attrs)
           ;[startElement, endElement] = turnThePage(child, attrs, editor);
         }
+
+      } else if (!endElement) {
+        // The page is empty and this element is taller than a whole page.
+        // Put it on this page by itself rather than print an empty page.
+        endElement = child;
 
       } else {
         // Wrap up the current page and start a new page.
@@ -38796,7 +38829,6 @@ class Settings {
       : [Infinity, Infinity]
     );
     this.maxExpand = Math.max(0, deflt(options, "maxExpand", 1000)); // number
-    this.wrapDelimiterPairs = true; // boolean
   }
 
   /**
@@ -39347,7 +39379,7 @@ const estimatedWidth = node => {
   } else if (node.body) {
     width += estimatedWidth(node.body);
   } else if (node.type === "supsub") {
-    width += estimatedWidth(node.base);
+    if (node.base) { width += estimatedWidth(node.base); }
     if (node.sub) { width += 0.7 * estimatedWidth(node.sub); }
     if (node.sup) { width += 0.7 * estimatedWidth(node.sup); }
   } else if (node.type === "mathord" || node.type === "textord") {
@@ -40852,6 +40884,7 @@ const isComma = (expression, i) => {
   const followingNode = expression[i + 1];
   return (node.type === "atom" && node.text === ",") &&
     // Don't consolidate if there is a space after the comma.
+    // (In strict mode, the caller never consolidates a bare comma. TeX compatibility.)
     node.loc && followingNode.loc && node.loc.end === followingNode.loc.start
 };
 
@@ -40905,7 +40938,8 @@ const buildExpression = function(expression, style, semisimple = false) {
       // Concatenate <mn>...</mn> followed by <mi>.</mi>
       lastGroup.children.push(...group.children);
       continue
-    } else if (lastGroup && lastGroup.type === "mn" && i < groupArray.length - 1 &&
+    } else if (!style.strict && lastGroup && lastGroup.type === "mn" &&
+      i < groupArray.length - 1 &&
       groupArray[i + 1].type === "mn" && isComma(expression, i)) {
       lastGroup.children.push(...group.children);
       continue
@@ -41937,6 +41971,49 @@ const phantom = (body, type) => {
   }
 };
 
+const arrayNode = (body, numCols, arraycolsep) => {
+  return {
+    type: "array",
+    mode: "math",
+    body,
+    cols: new Array(numCols).fill({ type: "align", align: "c" }),
+    rowGaps: new Array(body.length - 1).fill(null),
+    hLinesBeforeRow: new Array(body.length + 1).fill().map(() => []),
+    envClasses: [],
+    scriptLevel: "text",
+    arraystretch: 1,
+    labels: new Array(body.length).fill(""),
+    arraycolsep
+  }
+};
+
+// The MathML equivalent of TeX \overset.
+// It keeps the base aligned with the math centerline.
+const overset = (baseBody, sup) => {
+  return {
+    type: "supsub",
+    mode: "math",
+    stack: true,
+    base: {
+      type: "op",   // The base of a TeX \overset
+      mode: "math",
+      limits: true,
+      alwaysHandleSupSub: true,
+      parentIsSupSub: true,
+      symbol: false,
+      suppressBaseShift: true,
+      body: baseBody
+    },
+    sup: {
+      type: "styling",
+      mode: "math",
+      scriptLevel: "text", // Must set this explicitly.
+      body: [sup]          // Default level is "script".
+    },
+    sub: null
+  }
+};
+
 /*
  * A helper for \bordermatrix.
  * parseArray() has parsed the tokens as if the environment
@@ -41954,11 +42031,15 @@ const phantom = (body, type) => {
  * elements shifted out of the matrix. The left {matrix} also
  * contains \vphantom copies of the other {pmatrix} elements.
  * As before, this ensures consistent row heights of left and main.
+ *
+ * If the top left cell has content, the left {matrix} becomes the base
+ * of a second <mover>, whose top section holds the top left cell.
  */
 
 const bordermatrixParseTree = (matrix, delimiters) => {
   const body = matrix.body;
-  body[0].shift(); // dispose of top left cell
+  const topLeft = body[0].shift(); // TeX places this cell left of the headings.
+  const hasTopLeft = Boolean(topLeft && topLeft.body && topLeft.body.length > 0);
 
   // Create an array for the left column
   const leftColumnBody = new Array(body.length - 1).fill().map(() => []);
@@ -41978,6 +42059,26 @@ const bordermatrixParseTree = (matrix, delimiters) => {
   for (let j = 0; j < body[0].length; j++) {
     topRowBody[0].push(body[0][j]);
   }
+
+  // Create a top section for the left column. It holds the top left cell
+  // plus a \vphantom of the headings, to match the heading row height.
+  // Its \hphantom rows match the row count of the right top section and
+  // make it at least as wide as the left column.
+  const leftTopBody = new Array(body.length).fill().map(() => []);
+  if (hasTopLeft) {
+    leftTopBody[0].push(topLeft);
+    leftTopBody[0].push(phantom(topRowBody[0].slice(), "vphantom"));
+    for (let i = 1; i < body.length; i++) {
+      const label = leftColumnBody[i - 1][0];
+      leftTopBody[i].push(phantom(label ? label.body : [], "hphantom"));
+      leftTopBody[i].push(phantom([], "hphantom"));
+    }
+    if (topRowBody[0].length > 0) {
+      // Make the heading row at least as tall as the top left cell.
+      topRowBody[0][0] = ordGroup([topRowBody[0][0], phantom([topLeft], "vphantom")]);
+    }
+  }
+
   // Copy the rest of the pmatrix, but squashed via \hphantom
   for (let i = 1; i < body.length; i++) {
     for (let j = 0; j < body[0].length; j++) {
@@ -41992,40 +42093,8 @@ const bordermatrixParseTree = (matrix, delimiters) => {
 
   // Now wrap the arrays in the proper parse nodes.
 
-  const leftColumn = {
-    type: "array",
-    mode: "math",
-    body: leftColumnBody,
-    cols: [{ type: "align", align: "c" }],
-    rowGaps: new Array(leftColumnBody.length - 1).fill(null),
-    hLinesBeforeRow: new Array(leftColumnBody.length + 1).fill().map(() => []),
-    envClasses: [],
-    scriptLevel: "text",
-    arraystretch: 1,
-    labels: new Array(leftColumnBody.length).fill(""),
-    arraycolsep: { "number": 0.04, unit: "em" }
-  };
-
-  const topRow = {
-    type: "array",
-    mode: "math",
-    body: topRowBody,
-    cols: new Array(topRowBody.length).fill({ type: "align", align: "c" }),
-    rowGaps: new Array(topRowBody.length - 1).fill(null),
-    hLinesBeforeRow: new Array(topRowBody.length + 1).fill().map(() => []),
-    envClasses: [],
-    scriptLevel: "text",
-    arraystretch: 1,
-    labels: new Array(topRowBody.length).fill(""),
-    arraycolsep: null
-  };
-
-  const topWrapper = {
-    type: "styling",
-    mode: "math",
-    scriptLevel: "text", // Must set this explicitly.
-    body: [topRow]       // Default level is "script".
-  };
+  const leftColumn = arrayNode(leftColumnBody, 1, { "number": 0.04, unit: "em" });
+  const topRow = arrayNode(topRowBody, topRowBody.length, null);
 
   const container = {
     type: "leftright",
@@ -42036,27 +42105,23 @@ const bordermatrixParseTree = (matrix, delimiters) => {
     rightColor: undefined
   };
 
-  const base = {
-    type: "op",   // The base of a TeX \overset
-    mode: "math",
-    limits: true,
-    alwaysHandleSupSub: true,
-    parentIsSupSub: true,
-    symbol: false,
-    suppressBaseShift: true,
-    body: [container]
-  };
+  const mover = overset([container], topRow);
 
-  const mover = {
-    type: "supsub",  // We're using the MathML equivalent
-    mode: "math",    // of TeX \overset.
-    stack: true,
-    base: base,      // That keeps the {pmatrix} aligned with
-    sup: topWrapper, // the math centerline.
-    sub: null
-  };
+  if (!hasTopLeft) {
+    return ordGroup([leftColumn, mover])
+  }
 
-  return ordGroup([leftColumn, mover])
+  // Stack the top left cell over the left column, the same way the headings
+  // are stacked over the {pmatrix}. The base includes a \vphantom of the
+  // delimited {pmatrix}, so both stacks have the same base height and thus
+  // the same gap between base and top section.
+  // Keep the base body to a single node. Otherwise supsub.js builds the
+  // base as an <mo>, and an HTML parser turns the <mo>'s children into HTML.
+  const leftTop = arrayNode(leftTopBody, 1, { "number": 0.04, unit: "em" });
+  const leftBase = ordGroup([leftColumn, phantom([container], "vphantom")]);
+  const leftMover = overset([leftBase], leftTop);
+
+  return ordGroup([leftMover, mover])
 };
 
 /**
@@ -42740,7 +42805,7 @@ defineMacro("\\odv@next", "\\frac{\\mathrm{d}}{\\mathrm{d}#2}#1");
 defineMacro("\\pdv", "\\@ifstar\\pdv@next\\pdv@numerator");
 
 const pdvHelper = args => {
-  const numerator = args[0][0].text;
+  const numerator = stringFromArg(args[0]);
   const denoms = stringFromArg(args[1]).split(",");
   const power = String(denoms.length);
   const numOp = power === "1" ? "\\partial" : `\\partial^${power}`;
@@ -44601,6 +44666,7 @@ defineMacro("\\weierp", "\\wp");
  *  This file has been revised from the original in the following ways:
  *  1. The interface is changed so that it can be called from Temml, not MathJax.
  *  2. \Re and \Im are not used, to avoid conflict with existing LaTeX letters.
+ *  3. \pdv is not included, to avoid conflict with \pdv from the LaTeX derivative package.
  *
  *  This revision of the file is released under the MIT license.
  *  https://mit-license.org/
@@ -46425,7 +46491,66 @@ const leftToRight = {
 };
 
 const leftDelimiterNames = new Set(Object.keys(leftToRight));
-new Set(Object.values(leftToRight));
+const rightDelimiterNames = new Set(Object.values(leftToRight));
+
+// If a node can be one end of a delimiter pair, return its text, its size (if any),
+// and whether it can open or close a pair. Otherwise, return null.
+const delimiterEnd = node => {
+  if (!node) { return null }
+  if (node.type === "atom" && (node.family === "open" || node.family === "close")) {
+    return {
+      text: node.text,
+      open: node.family === "open" && leftDelimiterNames.has(node.text),
+      close: node.family === "close"
+    }
+  }
+  if (node.type === "delimsizing" && node.mclass !== "mrel") {
+    // E.g. \big(. \bigl can only open, \bigr can only close, and \big can do either.
+    return {
+      text: node.delim,
+      size: node.size,
+      open: node.mclass !== "mclose" && leftDelimiterNames.has(node.delim),
+      close: node.mclass !== "mopen" && rightDelimiterNames.has(node.delim)
+    }
+  }
+  return null
+};
+
+// Group delimiters only after parsing has determined the scope of TeX commands
+// such as \over and \bf. Ordinary parentheses do not begin or end a TeX group.
+function groupDelimiterPairs(body) {
+  if (body.length < 2) { return body }
+
+  const grouped = [];
+  const openings = [];
+  for (const node of body) {
+    // A closing delimiter may carry a script, e.g. f(x)^2
+    const symbol = node.type === "supsub" ? node.base : node;
+    const end = delimiterEnd(symbol);
+    const top = openings[openings.length - 1];
+    if (end && end.close && top && leftToRight[top.text] === end.text) {
+      openings.pop();
+      const delimiter = {
+        type: "delimiter",
+        mode: symbol.mode,
+        left: top.text,
+        leftSize: top.size,
+        body: grouped.splice(top.index + 1),
+        right: end.text,
+        rightSize: end.size
+      };
+      grouped[top.index] = node === symbol
+        ? delimiter
+        : Object.assign({}, node, { base: delimiter });
+      continue;
+    }
+    if (end && end.open && node === symbol) {
+      openings.push({ index: grouped.length, text: end.text, size: end.size });
+    }
+    grouped.push(node);
+  }
+  return grouped;
+}
 
 const delimiters = new Set([
   "(",
@@ -46536,12 +46661,20 @@ function checkDelimiter(delim, context) {
 //                               /         \
 const needExplicitStretch = new Set(["\u002F", "\u005C", "\\backslash", "\u2216", "\\vert", "|"]);
 
-const makeFenceMo = (delim, mode, form, isStretchy) => {
+const makeFenceMo = (delim, mode, form, isStretchy, size) => {
   const text = delim === "." ? "" : delim;
   const node = new MathNode("mo", [makeText(text, mode)]);
   node.setAttribute("fence", "true");
   node.setAttribute("form", form);
-  node.setAttribute("stretchy", isStretchy ? "true" : "false");
+  if (size) {
+    // A sized delimiter in a pair, e.g. \big(a)
+    if (needExplicitStretch.has(delim)) { node.setAttribute("stretchy", "true"); }
+    node.setAttribute("symmetric", "true");
+    node.setAttribute("minsize", sizeToMaxHeight[size] + "em");
+    node.setAttribute("maxsize", sizeToMaxHeight[size] + "em");
+  } else {
+    node.setAttribute("stretchy", isStretchy ? "true" : "false");
+  }
   return node;
 };
 
@@ -46572,24 +46705,13 @@ defineFunction({
   handler: (context, args) => {
     const delim = checkDelimiter(args[0], context);
 
-    const delimNode = {
+    // If this delimiter is the base of a supsub, supsub.js works around a Chromium bug.
+    return {
       type: "delimsizing",
       mode: context.parser.mode,
       size: delimiterSizes[context.funcName].size,
       mclass: delimiterSizes[context.funcName].mclass,
       delim: delim.text
-    };
-    const nextToken = context.parser.fetch().text;
-    if (nextToken !== "^" && nextToken !== "_") {
-      return delimNode
-    } else {
-      // Chromium mis-renders a sized delim if it is the base of a supsub.
-      // So wrap it in a ordgroup.
-      return {
-        type: "ordgroup",
-        mode: "math",
-        body: [delimNode, { type: "ordgroup", mode: "math", body: [] }]
-      }
     }
   },
   mathmlBuilder: (group) => {
@@ -46717,46 +46839,23 @@ defineFunction({
         text: funcName,
         loc: token.loc
       }
-    } else if (!parser.settings.wrapDelimiterPairs) {
-      // Treat this token as an ordinary symbol.
-      return {
-        type: "atom",
-        mode: "math",
-        family: "open",
-        loc: token.loc,
-        text: funcName
-      };
     }
-    // Otherwise, try to wrap a pair of delimiters with an <mrow>.
-    const rightDelim = leftToRight[funcName];
-    // Parse the inner expression, looking for the corresponding right delimiter.
-    const body = parser.parseExpression(false, rightDelim, false);
-    const nextToken = parser.fetch().text;
-
-    if (nextToken !== rightDelim) {
-      // We were unable to find a matching right delimiter.
-      // Throw control back to renderToMathMLTree.
-      // It will reparse the entire expression with wrapDelimiterPairs set to false.
-      throw new ParseError("Unmatched delimiter");
-    }
-    parser.consume();
-
     return {
-      type: "delimiter",
-      mode: parser.mode,
-      body,
-      left: funcName,
-      right: rightDelim
+      type: "atom",
+      mode: "math",
+      family: "open",
+      loc: token.loc,
+      text: funcName
     };
   },
   mathmlBuilder: (group, style) => {
     assertParsed(group);
     const inner = buildExpression(group.body, style);
 
-    const leftNode = makeFenceMo(group.left, group.mode, "prefix", false);
+    const leftNode = makeFenceMo(group.left, group.mode, "prefix", false, group.leftSize);
     inner.unshift(leftNode);
 
-    const rightNode = makeFenceMo(group.right, group.mode, "postfix", false);
+    const rightNode = makeFenceMo(group.right, group.mode, "postfix", false, group.rightSize);
     if (group.body.length > 0) {
       const lastElement = group.body[group.body.length - 1];
       if (lastElement.type === "color" && !lastElement.isTextColor) {
@@ -46805,18 +46904,33 @@ defineFunction({
 
 const boxTags = ["\\boxed", "\\fcolorbox", "\\colorbox"];
 
+const buildLine = (group, style) => {
+  const body = buildGroup$1(group.body, style);
+  if (body.type === "mrow" && body.children.length === 0) {
+    return body
+  }
+  const isOver = group.label === "\\overline";
+  // U+203E's Unicode name, "overline", reads well in a screen reader.
+  const rule = new MathNode("mo", [new TextNode(isOver ? "\u203e" : "_")]);
+  rule.setAttribute("stretchy", "true");
+  // line is rendered by Gecko or non-browser user agents.
+  const line = new MathNode(isOver ? "mover" : "munder", [body, rule]);
+  line.setAttribute(isOver ? "accent" : "accentunder", "true");
+  // Firefox stretches the <mo> to the base width, so it renders the <mo>.
+  // Chromium and WebKit do not stretch it reliably. For them, the Temml CSS
+  // hides the <mo> and draws a border instead.
+  line.classes.push(isOver ? "tml-overline" : "tml-underline");
+  // Keep the enclosing row so decorated operator names retain their usual spacing.
+  return new MathNode("mrow", [line])
+};
+
 const mathmlBuilder$7 = (group, style) => {
+  if (group.label === "\\overline" || group.label === "\\underline") {
+    return buildLine(group, style)
+  }
   const tag = boxTags.includes(group.label) ? "mrow" : "menclose";
   const node = new MathNode(tag, [buildGroup$1(group.body, style)]);
   switch (group.label) {
-    case "\\overline":
-      node.setAttribute("notation", "top"); // for Firefox & WebKit
-      node.classes.push("tml-overline");    // for Chromium
-      break
-    case "\\underline":
-      node.setAttribute("notation", "bottom");
-      node.classes.push("tml-underline");
-      break
     case "\\cancel":
       node.setAttribute("notation", "updiagonalstrike");
       node.children.push(new MathNode("mrow", [], ["tml-cancel", "upstrike"]));
@@ -47261,8 +47375,8 @@ const offset$1 = Object.freeze({
   },
   lowerCaseGreek: { // α-ω
     "normal": ch =>                 { return 0 },
-    "bold": ch =>                   { return 0x1D311 },
-    "italic": ch =>                 { return 0x1D34B },
+    "bold": ch =>                   { return ch === "\u03d5" ? 0x1D30A : 0x1D311 },
+    "italic": ch =>                 { return ch === "\u03d5" ? 0x1D344 : 0x1D34B },
     "bold-italic": ch =>            { return ch === "\u03d5" ? 0x1D37E : 0x1D385 },
     "script": ch =>                 { return 0 },
     "script-bold": ch =>            { return 0 },
@@ -47270,10 +47384,10 @@ const offset$1 = Object.freeze({
     "fraktur-bold": ch =>           { return 0 },
     "double-struck": ch =>          { return 0 },
     // Unicode has no code points for regular-weight san-serif Greek. Use bold.
-    "sans-serif": ch =>             { return 0x1D3BF },
-    "sans-serif-bold": ch =>        { return 0x1D3BF },
+    "sans-serif": ch =>             { return ch === "\u03d5" ? 0x1D3B8 : 0x1D3BF },
+    "sans-serif-bold": ch =>        { return ch === "\u03d5" ? 0x1D3B8 : 0x1D3BF },
     "sans-serif-italic": ch =>      { return 0 },
-    "sans-serif-bold-italic": ch => { return 0x1D3F9 },
+    "sans-serif-bold-italic": ch => { return ch === "\u03d5" ? 0x1D3F2 : 0x1D3F9 },
     "monospace": ch =>              { return 0 }
   },
   varGreek: { // \varGamma, etc
@@ -47377,14 +47491,44 @@ const isLongVariableName = (group, font) => {
   return true
 };
 
+// Is node an <mi> or <mn> whose text is a Unicode Mathematical Alphanumeric
+// character, e.g., 𝒙 or 𝟑? Those are already bold and need no font-weight.
+const isUnicodeBold = node => {
+  if (!(node.type === "mi" || node.type === "mn")) { return false }
+  // An <mn> may hold several text nodes, e.g., 𝟏𝟐, so check the combined text.
+  const text = node.toText();
+  if (!text) { return false }
+  const codePoint = text.codePointAt(0);
+  return 0x1D400 <= codePoint && codePoint <= 0x1D7FF
+};
+
+const applyBoldsymbol = mathGroup => {
+  // Unicode supplies bold letters and digits, but not bold radicals, accents, etc.
+  // So apply font-weight to the outer element, then reset any direct child that
+  // is already a Unicode bold character, to avoid double-bolding it.
+  // A Unicode bold character deeper in the tree will be double-bolded. We accept that edge case.
+  if (isUnicodeBold(mathGroup)) { return }
+  // A row of nothing but Unicode bold characters needs no styling, e.g., \boldsymbol{ab1}.
+  if (mathGroup.type === "mrow" && mathGroup.children.every(isUnicodeBold)) { return }
+  mathGroup.style.fontWeight = "bold";
+  for (const child of mathGroup.children) {
+    if (isUnicodeBold(child)) { child.style.fontWeight = "normal"; }
+  }
+};
+
 const mathmlBuilder$6 = (group, style) => {
   const font = group.font;
   const newStyle = style.withFont(font);
   const mathGroup = buildGroup$1(group.body, newStyle);
 
   if (mathGroup.children.length === 0) { return mathGroup } // empty group, e.g., \mathrm{}
-  if (font === "boldsymbol" && ["mo", "mpadded", "mrow"].includes(mathGroup.type)) {
-    mathGroup.style.fontWeight = "bold";
+  if (font === "boldsymbol") {
+    if (mathGroup.type) {
+      applyBoldsymbol(mathGroup);
+    } else {
+      // A DocumentFragment has no markup of its own, so style each of its children.
+      mathGroup.children.forEach(applyBoldsymbol);
+    }
     return mathGroup
   }
   // Check if it is possible to consolidate elements into a single <mi> element.
@@ -47411,32 +47555,7 @@ const mathmlBuilder$6 = (group, style) => {
     mpadded.setAttribute("lspace", "0");
     return mpadded
   }
-  let canConsolidate = mathGroup.children[0].type === "mo";
-  for (let i = 1; i < mathGroup.children.length; i++) {
-    if (mathGroup.children[i].type === "mo" && font === "boldsymbol") {
-      mathGroup.children[i].style.fontWeight = "bold";
-    }
-    if (mathGroup.children[i].type !== "mi") { canConsolidate = false; }
-    const localVariant = mathGroup.children[i].attributes &&
-      mathGroup.children[i].attributes.mathvariant || "";
-    if (localVariant !== "normal") { canConsolidate = false; }
-  }
-  if (!canConsolidate) { return mathGroup }
-  // Consolidate the <mi> elements.
-  const mi = mathGroup.children[0];
-  for (let i = 1; i < mathGroup.children.length; i++) {
-    mi.children.push(mathGroup.children[i].children[0]);
-  }
-  if (mi.attributes.mathvariant && mi.attributes.mathvariant === "normal") {
-    // Workaround for a Firefox bug that renders spurious space around
-    // a <mi mathvariant="normal">
-    // Ref: https://bugs.webkit.org/show_bug.cgi?id=129097
-    // We insert a text node that contains a zero-width space and wrap in an mrow.
-    // TODO: Get rid of this <mi> workaround when the Firefox bug is fixed.
-    const bogus = new MathNode("mtext", new TextNode("\u200b"));
-    return new MathNode("mrow", [bogus, mi])
-  }
-  return mi
+  return mathGroup
 };
 
 const fontAliases = {
@@ -48725,7 +48844,8 @@ const ordAtomTypes = ["textord", "mathord", "atom"];
 const noSuccessor = ["\\smallint"];
 
 // Math operators (e.g. \sin) need a space between these types and themselves:
-const ordTypes = ["textord", "mathord", "ordgroup", "close", "leftright", "font"];
+const ordTypes = ["textord", "mathord", "ordgroup", "close", "leftright", "font",
+  "delimiter", "supsub", "genfrac", "sqrt", "accent"];
 
 // NOTE: Unlike most `builders`s, this one handles not only "op", but also
 // "supsub" since some of them (like \int) can affect super/subscripting.
@@ -49826,6 +49946,11 @@ defineFunctionBuilders({
     const children = group.stack && group.base.body.length === 1
       ? [buildGroup$1(group.base.body[0], style)]
       : [buildGroup$1(group.base, style)];
+    if (group.base && group.base.type === "delimsizing") {
+      // Chromium mis-renders an unpaired sized delimiter if it is the base of a supsub.
+      // So wrap it in an <mrow>, along with an empty <mrow>.
+      children[0] = new MathNode("mrow", [children[0], new MathNode("mrow")]);
+    }
 
     // Note regarding scriptstyle level.
     // (Sub|super)scripts should not shrink beyond MathML scriptlevel 2 aka \scriptscriptstyle
@@ -50163,11 +50288,13 @@ defineFunctionBuilders({
       }
     }
     const text = makeText(ch, group.mode, style);
-    const variant = getVariant(group, style) || "normal";
+    let variant = getVariant(group, style) || "normal";
 
     let node;
     if (numberRegEx$2.test(group.text)) {
       const tag = group.mode === "text" ? "mtext" : "mn";
+      // LaTeX \boldsymbol renders digits upright bold, like \mathbf.
+      if (style.font === "boldsymbol" && variant === "bold-italic") { variant = "bold"; }
       if (variant === "italic" || variant === "bold-italic") {
         return italicNumber(text, variant, tag)
       } else {
@@ -50628,6 +50755,26 @@ const implicitCommands = {
   "\\nolimits": true // Parser.js
 };
 
+/**
+ * Check that the first token `{` is matched by the last token `}`,
+ * so the braces enclose the whole argument (`{a}` or `{{a}^{b}}`,
+ * but not `{a}^{b}` or `{a}{b}`).
+ */
+const isOneGroup = tokens => {
+  let depth = 0;
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (tokens[i].text === "{") {
+      ++depth;
+    } else if (tokens[i].text === "}") {
+      --depth;
+      if (depth === 0) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 class MacroExpander {
   constructor(input, settings, mode) {
     this.settings = settings;
@@ -50800,7 +50947,8 @@ class MacroExpander {
     } while (depth !== 0 || isDelimited);
     // If the argument found ... has the form ‘{<nested tokens>}’,
     // ... the outermost braces enclosing the argument are removed
-    if (start.text === "{" && tokens[tokens.length - 1].text === "}") {
+    if (start.text === "{" && tokens[tokens.length - 1].text === "}" &&
+      isOneGroup(tokens)) {
       tokens.pop();
       tokens.shift();
     }
@@ -51524,6 +51672,7 @@ var unicodeSymbols = {
 const binLeftCancellers = ["bin", "op", "open", "punct", "rel"];
 const sizeRegEx = /([-+]?) *(\d+(?:\.\d*)?|\.\d+) *([a-z]{2})/;
 const textRegEx$1 = /^ *\\text/;
+const precomposedPrimes = ["\\dprime", "\\trprime", "\\qprime"];
 
 /**
  * This file contains the parser used to parse out a TeX expression from the
@@ -51724,7 +51873,9 @@ class Parser {
       }
       body.push(atom);
       // Keep a record of the atom type, so that op.js can set correct spacing.
-      this.prevAtomType = atom.type === "atom" ? atom.family : atom.type;
+      // For x^2, \lim_x, etc., spacing depends on the base, not the scripts.
+      const node = atom.type === "supsub" && atom.base ? atom.base : atom;
+      this.prevAtomType = node.type === "atom" ? node.family : node.type;
     }
     if (this.mode === "text") {
       this.formLigatures(body);
@@ -51740,6 +51891,7 @@ class Parser {
    * then the expression is ambiguous.  This can be resolved by adding {}.
    */
   handleInfixNodes(body) {
+    const groupPairs = this.mode === "math";
     let overIndex = -1;
     let funcName;
 
@@ -51757,8 +51909,12 @@ class Parser {
       let numerNode;
       let denomNode;
 
-      const numerBody = body.slice(0, overIndex);
-      const denomBody = body.slice(overIndex + 1);
+      let numerBody = body.slice(0, overIndex);
+      let denomBody = body.slice(overIndex + 1);
+      if (groupPairs) {
+        numerBody = groupDelimiterPairs(numerBody);
+        denomBody = groupDelimiterPairs(denomBody);
+      }
 
       if (numerBody.length === 1 && numerBody[0].type === "ordgroup") {
         numerNode = numerBody[0];
@@ -51780,7 +51936,7 @@ class Parser {
       }
       return [node];
     } else {
-      return body;
+      return groupPairs ? groupDelimiterPairs(body) : body;
     }
   }
 
@@ -51798,7 +51954,7 @@ class Parser {
     let group;
     do {
       group = this.parseGroup(name);
-    } while (group.type && group.type === "internal")
+    } while (group && group.type === "internal")
 
     if (!group) {
       throw new ParseError("Expected group after '" + symbol + "'", symbolToken);
@@ -51905,6 +52061,10 @@ class Parser {
           // For each one, add another prime to the list
           primes.push(prime);
           this.consume();
+        }
+        const precomposed = precomposedPrimes[primes.length - 2];
+        if (precomposed) {
+          primes.splice(0, primes.length, Object.assign({}, prime, { text: precomposed }));
         }
         // If there's a superscript following the primes, combine that
         // superscript in with the primes.
@@ -52533,27 +52693,10 @@ const parseTree = function(toParse, settings) {
   if (!(typeof toParse === "string" || toParse instanceof String)) {
     throw new TypeError("Temml can only parse string typed expression")
   }
-  let tree;
-  let parser;
-  try {
-    parser = new Parser(toParse, settings);
-    // Blank out any \df@tag to avoid spurious "Duplicate \tag" errors
-    delete parser.gullet.macros.current["\\df@tag"];
-
-    tree = parser.parse();
-  } catch (error) {
-    if (error.toString() === "ParseError:  Unmatched delimiter") {
-      // Abandon the attempt to wrap delimiter pairs in an <mrow>.
-      // Try again, and put each delimiter into an <mo> element.
-      settings.wrapDelimiterPairs = false;
-      parser = new Parser(toParse, settings);
-      // Blank out any \df@tag to avoid spurious "Duplicate \tag" errors
-      delete parser.gullet.macros.current["\\df@tag"];
-      tree = parser.parse();
-    } else {
-      throw error;
-    }
-  }
+  const parser = new Parser(toParse, settings);
+  // Blank out any \df@tag to avoid spurious "Duplicate \tag" errors
+  delete parser.gullet.macros.current["\\df@tag"];
+  let tree = parser.parse();
 
   // LaTeX ignores a \tag placed outside an AMS environment.
   if (!(tree.length > 0 &&  tree[0].type && tree[0].type === "array" && tree[0].addEqnNum)) {
@@ -52612,6 +52755,7 @@ class Style {
     this.fontWeight = data.fontWeight || "";
     this.fontShape = data.fontShape || "";
     this.maxSize = data.maxSize;                // [number, number]
+    this.strict = data.strict || false;         // boolean
   }
 
   /**
@@ -52627,7 +52771,8 @@ class Style {
       fontSize: this.fontSize,
       fontWeight: this.fontWeight,
       fontShape: this.fontShape,
-      maxSize: this.maxSize
+      maxSize: this.maxSize,
+      strict: this.strict
     };
 
     for (const key in extension) {
@@ -52730,7 +52875,7 @@ class Style {
  * https://mit-license.org/
  */
 
-const version = "0.14.0";
+const version = "0.14.1";
 
 function postProcess(block) {
   const labelMap = {};
@@ -53167,7 +53312,8 @@ const renderToMathMLTree = function(expression, options) {
     const tree = parseTree(expression, settings);
     const style = new Style({
       level: settings.displayMode ? StyleLevel.DISPLAY : StyleLevel.TEXT,
-      maxSize: settings.maxSize
+      maxSize: settings.maxSize,
+      strict: settings.strict
     });
     return buildMathML(tree, expression, style, settings);
   } catch (error) {
@@ -57565,6 +57711,9 @@ const defaultAppState = {
 // The drawing elements: dwg.children[2].children[0].children.
 const getChildren = dwg => dwg.children[2].children[0].children;
 
+// The tracked temporary-layer UI: dimension dots, trim reference line, resize marks.
+const getTempUI = dwg => dwg.children[2].children[1].children;
+
 // The current rubber-band (temporary) element, or null.
 const getTemp = dwg => dwg.tempEl.length === 0 ? null : dwg.tempEl[dwg.tempEl.length - 1];
 
@@ -58376,7 +58525,7 @@ const freehandPathD = points => {
 
 const ovalOrRect = ['oval', 'rect'];
 
-// The point found by the most recent end/mid/centroid/nearest/intersection snap,
+// The point found by the most recent end/mid/centroid/nearest/intersection/perpendicular snap,
 // or null if that call found none in range (or used another snap mode).
 // Read by snapMarker.js to show the user where the next click will land.
 let snapHit = null;
@@ -58406,6 +58555,22 @@ const anchorPoint = element => {
   }
   return element.firstPoint
 };
+
+// The last blue dot the Dimension tool has placed, or null.
+const lastDimensionDot = (appState, dwg) => {
+  if (appState.tool !== 'dimension') { return null }
+  const dots = getTempUI(dwg);
+  if (dots.length === 0) { return null }
+  const dot = dots[dots.length - 1];
+  return { x: dot.attrs.cx, y: dot.attrs.cy }
+};
+
+// The Move and Duplicate tools draw no temp element; their first click is the
+// start point that moveTool.js keeps in appState._moveState. The Dimension tool
+// draws none either; its clicks are blue dots on the temporary layer.
+const currentAnchor = (appState, dwg) =>
+  anchorPoint(getTemp(dwg)) || appState._moveState?.startPoint ||
+  lastDimensionDot(appState, dwg) || null;
 
 // Elements eligible to participate in 'intersection' snap. A freehand stroke
 // approximates its curve with dozens/hundreds of tiny line segments (see the
@@ -58631,7 +58796,7 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'perpendicular': {
       // Find the nearest line segment to the current modelPoint, within 10 pixels.
       // Snap to a point perpendicular to the extension of that line segment.
-      const firstPoint = anchorPoint(getTemp(dwg));
+      const firstPoint = currentAnchor(appState, dwg);
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces);
       // Find the nearest point and the segment it lies on
@@ -58656,9 +58821,7 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
           if (ab2 !== 0) {
             const AP = { x: firstPoint.x - A.x, y: firstPoint.y - A.y };
             const t = (AP.x * AB.x + AP.y * AB.y) / ab2;
-            const perp = { x: A.x + t * AB.x, y: A.y + t * AB.y };
-            modelPoint.x = perp.x;
-            modelPoint.y = perp.y;
+            snapHit = { x: A.x + t * AB.x, y: A.y + t * AB.y };
           }
         } else if (bestSeg.type === 'circle' || bestSeg.type === 'arc') {
           // Find the line from firstPoint to the center of the circle
@@ -58677,15 +58840,17 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
             }
           }
           // Find the point on the circle that is perpendicular to this line
-          modelPoint.x = cx + (dx / distToCenter) * Math.abs(bestSeg.r);
-          modelPoint.y = cy + (dy / distToCenter) * Math.abs(bestSeg.r);
+          snapHit = {
+            x: cx + (dx / distToCenter) * Math.abs(bestSeg.r),
+            y: cy + (dy / distToCenter) * Math.abs(bestSeg.r)
+          };
         }
       }
       break
     }
     case 'tangent': {
       // Snap to a point on a circle or ellipse that is tangent to the line from firstPoint to modelPoint
-      const firstPoint = anchorPoint(getTemp(dwg));
+      const firstPoint = currentAnchor(appState, dwg);
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces);
       // Find the nearest circle or ellipse to the current modelPoint
@@ -58797,12 +58962,12 @@ const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'unlock':
       break
     case 'x': {
-      const anchor = anchorPoint(getTemp(dwg));
+      const anchor = currentAnchor(appState, dwg);
       if (anchor) { modelPoint.y = anchor.y; }
       break
     }
     case 'y': {
-      const anchor = anchorPoint(getTemp(dwg));
+      const anchor = currentAnchor(appState, dwg);
       if (anchor) { modelPoint.x = anchor.x; }
       break
     }
@@ -60090,6 +60255,17 @@ function getInputBoxText(inputBox) {
   return txt.value
 }
 
+// "vertical" text is centered on its point and turned 90° CCW, so it reads
+// from the bottom up. Its geometry is that of "middle" text, plus a rotation.
+const isVertical = position => (position || "").toLowerCase() === "vertical";
+
+// A text element's transform. scale(1, -1) turns the text right side up in the
+// model's y-up frame. Vertical text then turns 90° CCW about its model point,
+// so the transform must be rebuilt whenever that point moves.
+const textTransform = (position, modelPoint) => isVertical(position)
+  ? `rotate(90, ${modelPoint.x}, ${modelPoint.y}) scale(1, -1)`
+  : `scale(1, -1)`;
+
 // Estimate the bounding box of a text element based on its content and font size.
 // This is a rough estimate since we don't have actual text metrics without rendering.
 // We assume average character width is about 0.6em and line height is about 1.2em.
@@ -60119,6 +60295,10 @@ const getTextBoundingBox = (text, modelPoint, appState) => {
   width = (Math.max(...lines.map(lineWidth)) || 2) * fontSize * 0.6 / S;
   // Estimate height: 1em per line
   height = lines.length * fontSize / S;
+  // Vertical text is the centered block turned 90°, so its box swaps width and height.
+  if (isVertical(appState.textposition)) {
+    return { x: x - height / 2, y: y - width / 2, width: height, height: width }
+  }
   // Define position, { x, y, width, height}, where (x,y) is the bottom-left corner
   // x, y, width, height all in model coordinates
   const position = { width, height };
@@ -60265,8 +60445,7 @@ const createTextElement = (str, modelPoint, appState) => {
     attrs: {
       x: textPoint.x,
       y: -1 * textPoint.y,       // Because of the transform on the next line
-      transform: `scale(1, -1)`, // To reverse the SVG y-axis direction
-                                 // Otherwise text is displayed upside down
+      transform: textTransform(textPosition, modelPoint), // Otherwise text is upside down
       'fontfamily': appState.fontfamily,
       'fontsize': `${appState.fontsize}px`, // This will be scaled in dwg.js
       'fontweight': appState.fontweight,
@@ -60318,9 +60497,10 @@ const moveText = (str, el, dx, dy, scaleFactor) => {
   // Move the text element by dx, dy in model coordinates
   const newX = parseFloat(el.attrs.x) + dx;
   const newY = parseFloat(el.attrs.y) - dy; // Because of SVG y-axis direction
+  const transform = textTransform(el.position, { x: el.modelPoint.x + dx, y: el.modelPoint.y + dy });
   const newEl = {
     tag: 'text',
-    attrs: { ...el.attrs, x: newX, y: newY },
+    attrs: { ...el.attrs, x: newX, y: newY, transform },
     children: el.children,
     text: str,
     position: el.position,
@@ -60339,12 +60519,16 @@ const moveText = (str, el, dx, dy, scaleFactor) => {
   return newEl
 };
 
-const rotatedTextPosition = (textPosition, angle, cx, cy) => {
+const rotatedTextPosition = (textPosition, angle, allowVertical) => {
   const position = (textPosition || "middle").toLowerCase();
   const isLeader = position.startsWith("leader");
 
-  if (position === "middle" || position === "centered") {
-    return position
+  if (position === "middle" || position === "centered" || position === "vertical") {
+    // Centered text turns between horizontal and vertical. An odd number of
+    // quarter turns switches it; text never reads from the top down.
+    const quarterTurns = Math.round(angle / (Math.PI / 2));
+    if (!allowVertical || quarterTurns % 2 === 0) { return position }
+    return position === "vertical" ? "middle" : "vertical"
   }
 
   const basePosition = isLeader
@@ -60379,8 +60563,10 @@ const rotatedTextPosition = (textPosition, angle, cx, cy) => {
   return rotatedPosition
 };
 
-const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
-  // Rotate the text element around point (cx, cy) by angle in radians
+const rotateText = (str, el, angle, cx, cy, scaleFactor, allowVertical = true) => {
+  // Rotate the text element around point (cx, cy) by angle in radians.
+  // allowVertical is false for a dimension, arrow, or dot label, whose
+  // statement can't save a vertical position.
   const x = el.modelPoint.x; // model space coordinate
   const y = el.modelPoint.y;
   const radius = Math.sqrt((x - cx) ** 2 + (y - cy) ** 2);
@@ -60388,7 +60574,7 @@ const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
   const newAngle = currentAngle + angle;
   const newModelX = cx + Math.cos(newAngle) * radius;
   const newModelY = cy + Math.sin(newAngle) * radius; // model space coordinate
-  const textPosition = rotatedTextPosition(el.position, angle);
+  const textPosition = rotatedTextPosition(el.position, angle, allowVertical);
   const localAppState = structuredClone(el.attrs);
   localAppState.textposition = textPosition;
   localAppState.fontsize =
@@ -60411,7 +60597,7 @@ const rotateText = (str, el, angle, cx, cy, scaleFactor) => {
     attrs: { ...el.attrs,
       x: textPoint.x,
       y: -1 * textPoint.y,              // Because of following line
-      transform: `scale(1, -1)`,  // to display text right side up in SVG
+      transform: textTransform(textPosition, { x: newModelX, y: newModelY }),
       'text-anchor': textanchor,
     },
     children: el.children,
@@ -60528,7 +60714,7 @@ const mirrorText = (str, el, newModelPoint, refLine, scaleFactor) => {
       x: textPoint.x,
       y: -textPoint.y,
       'text-anchor': textanchor,
-      transform: 'scale(1, -1)'
+      transform: textTransform(mirroredTextPosition, newModelPoint)
     },
     children: el.children,
     text: str,
@@ -60565,7 +60751,8 @@ const text = Object.freeze({
   moveText,
   replaceText,
   rotateText,
-  setContentEditableText
+  setContentEditableText,
+  textTransform
 });
 
 const arrowheadFor = strokewidth => {
@@ -61225,7 +61412,7 @@ const clearTempAndSelection = (appState, domRefs, dwg) => {
 const linetypeByDash = Object.fromEntries(Object.entries(dashMap)
   .filter(([, dash]) => dash).map(([name, dash]) => [dash, name]));
 
-const textPositionRegEx$1 = /^(above|leader|middle|below)?(left|right)?$/;
+const textPositionRegEx$1 = /^(?:vertical|(above|leader|middle|below)?(left|right)?)$/;
 // A string between double quotation marks. Each " inside it is written as "",
 // which parse.js reads back as one ". A backslash is just a backslash.
 const quote = str => '"' + String(str).replace(/"/g, '""') + '"';
@@ -61249,6 +61436,17 @@ const isArrowPath = el => el.tag === 'path' && !el.attrs['data-freehand'] &&
 const isDot = el => el.tag === 'circle' && el.attrs['data-dot'] !== undefined &&
   Math.abs(el.attrs.r - Number(el.attrs['data-dot'])) <= 1e-9 * Math.abs(el.attrs.r);
 
+// The strokewidth statement, if any, that a stroked element needs. elementObject.js
+// omits the stroke-width attribute at the default width of 1, so a missing
+// attribute means 1, not "same as before". A width of 0 must be written too.
+const strokewidthStatement = (el, dwgState) => {
+  if (el.attrs.stroke === undefined) { return '' } // e.g. text, which has no stroke
+  const width = el.attrs['stroke-width'] === undefined ? 1 : parseFloat(el.attrs['stroke-width']);
+  if (width === dwgState.strokewidth) { return '' }
+  dwgState.strokewidth = width;
+  return `strokewidth ${width}\n`
+};
+
 // The style statements (stroke, fill, fontsize, …) that el needs and dwgState
 // doesn't yet have. Updates dwgState to match.
 const styleStatements = (el, dwgState) => {
@@ -61257,10 +61455,7 @@ const styleStatements = (el, dwgState) => {
     output += `stroke ${quote(el.attrs.stroke)}\n`;
     dwgState.stroke = el.attrs.stroke;
   }
-  if (el.attrs['stroke-width'] && parseFloat(el.attrs['stroke-width']) !== dwgState.strokewidth) {
-    output += `strokewidth ${el.attrs['stroke-width']}\n`;
-    dwgState.strokewidth = parseFloat(el.attrs['stroke-width']);
-  }
+  output += strokewidthStatement(el, dwgState);
   if (el.attrs['stroke-dasharray'] && linetypeByDash[el.attrs['stroke-dasharray']] !== dwgState.linetype) {
     output += `linetype ${quote(linetypeByDash[el.attrs['stroke-dasharray']])}\n`;
     dwgState.linetype = linetypeByDash[el.attrs['stroke-dasharray']];
@@ -61422,10 +61617,7 @@ const stringifyArrow = ([arrow, textElement], dwgState) => {
     output += `stroke ${quote(arrow.attrs.stroke)}\n`;
     dwgState.stroke = arrow.attrs.stroke;
   }
-  if (arrow.attrs['stroke-width'] && parseFloat(arrow.attrs['stroke-width']) !== dwgState.strokewidth) {
-    output += `strokewidth ${arrow.attrs['stroke-width']}\n`;
-    dwgState.strokewidth = parseFloat(arrow.attrs['stroke-width']);
-  }
+  output += strokewidthStatement(arrow, dwgState);
   // Now write the arrow geometry.
   output += "arrow (";
   arrow.points.forEach((step, index) => {
@@ -61817,7 +62009,7 @@ const stringRegEx = /^"(?:[^"]|"")*"/;
 // The rest of a text string, after its opening quote, up to its closing quote.
 const textContentRegEx = /^(?:[^"]|"")*"/;
 // What may follow a text string's closing quote on the same line.
-const textPositionRegEx = /^\s*(?:,\s*"(above|leader|middle|below)?(left|right)?")?\s*$/i;
+const textPositionRegEx = /^\s*(?:,\s*"(?:(vertical)|(above|leader|middle|below)?(left|right)?)")?\s*$/i;
 
 // Remove the surrounding quotes of a string token, and turn each "" into ".
 const unquote = token => token.slice(1, -1).replace(/""/g, '"');
@@ -61991,7 +62183,7 @@ const parseText = (str, appState) => {
   const tail = rest.slice(contentMatch[0].length, posEOL === -1 ? rest.length : posEOL);
   const positionMatch = tail.match(textPositionRegEx);
   if (!positionMatch) { throw new Error(`Invalid text command`) }
-  const textPosition = (positionMatch[1] || "") + (positionMatch[2] || "") || "middle";
+  const textPosition = (positionMatch[1] || positionMatch[2] || "") + (positionMatch[3] || "") || "middle";
   // Build via text.js's createTextElement so a parsed text element has the
   // same shape (attrs naming, modelPoint, position) as one created by the
   // text tool, dimension tool, or arrow label — see shapeParse.js's history
@@ -63482,6 +63674,8 @@ const scaleElement = (el, factor, anchor, scaleFactor) => {
     );
     newEl.attrs.x = textPoint.x;
     newEl.attrs.y = -1 * textPoint.y;
+    // Vertical text turns about its model point, which just moved.
+    newEl.attrs.transform = text.textTransform(el.position, newModelPoint);
     newEl.modelPoint = newModelPoint;
     newEl.boundingBox = text.getTextBoundingBox(el.text, newModelPoint, localAppState);
   } else if ('x' in el.attrs) { // e.g., rect, image
@@ -63583,6 +63777,109 @@ const isometric = (face, appState, domRefs, dwg) => {
     skipped.forEach(kind => { counts[kind] = (counts[kind] || 0) + 1; });
     const list = Object.entries(counts).map(([kind, n]) => `${n} ${kind}${n > 1 ? 's' : ''}`).join(', ');
     alert(`These can't be projected yet, and were left as they were: ${list}.`);
+  }
+  return null
+};
+
+// --- Edit | Lengthen ------------------------------------------------------
+
+// Lines whose ends differ by less than this, in x or y, count as vertical or
+// horizontal, so they have no left/right or upper/lower end.
+const lengthenTolerance = 1e-9;
+
+// The new attrs for a line, lengthened by `len` at `end`, or null if the line
+// has no such end, or undefined if shortening would make it vanish or reverse.
+// The model is y-up, so the upper end has the larger y.
+const lengthenLine = (attrs, end, len) => {
+  const { x1, y1, x2, y2 } = attrs;
+  const lineLength = Math.hypot(x2 - x1, y2 - y1);
+  if (lineLength === 0) { return null }
+  const ux = (x2 - x1) / lineLength;
+  const uy = (y2 - y1) / lineLength;
+  let move1 = false;
+  let move2 = false;
+  switch (end) {
+    case 'left':
+    case 'right': {
+      if (Math.abs(x2 - x1) < lengthenTolerance) { return null }
+      const firstIsLeft = x1 < x2;
+      move1 = (end === 'left') === firstIsLeft;
+      move2 = !move1;
+      break
+    }
+    case 'upper':
+    case 'lower': {
+      if (Math.abs(y2 - y1) < lengthenTolerance) { return null }
+      const firstIsLower = y1 < y2;
+      move1 = (end === 'lower') === firstIsLower;
+      move2 = !move1;
+      break
+    }
+    case 'both':
+      move1 = true;
+      move2 = true;
+      break
+  }
+  const newLength = lineLength + (move1 && move2 ? 2 * len : len);
+  if (newLength <= lengthenTolerance) { return undefined }
+  const newAttrs = { x1, y1, x2, y2 };
+  if (move1) { newAttrs.x1 = x1 - ux * len; newAttrs.y1 = y1 - uy * len; }
+  if (move2) { newAttrs.x2 = x2 + ux * len; newAttrs.y2 = y2 + uy * len; }
+  return newAttrs
+};
+
+// The new attrs for an axis-aligned rect. "Both ends" means both ends of its
+// longer direction. Returns undefined if shortening would make it vanish.
+const lengthenRect = (attrs, end, len) => {
+  let { x, y, width, height } = attrs;
+  if (end === 'both') { end = width >= height ? 'leftRight' : 'upperLower'; }
+  switch (end) {
+    case 'left': x -= len; width += len; break
+    case 'right': width += len; break
+    case 'upper': height += len; break
+    case 'lower': y -= len; height += len; break
+    case 'leftRight': x -= len; width += 2 * len; break
+    case 'upperLower': y -= len; height += 2 * len; break
+  }
+  if (width <= lengthenTolerance || height <= lengthenTolerance) { return undefined }
+  return { x, y, width, height }
+};
+
+// Lengthen (or, for a negative length, shorten) the selected lines and rects at
+// `end`: left, right, upper, lower, or both. Other elements are ignored, and so
+// are the lines of dimension strings, arrows, and labeled dots.
+const lengthen = (end, appState, domRefs, dwg) => {
+  const len = utils.readLength(domRefs.inputBox.textContent, appState);
+  if (isNaN(len)) {
+    alert("Write a valid length into the input box.");
+    return null
+  }
+  if (len === 0) { return null }
+  let numChanged = 0;
+  let numTooShort = 0;
+  appState.selection.forEach(el => {
+    if (groups.isLeafGroupMember(el)) { return }
+    let newAttrs = null;
+    if (el.tag === 'line') {
+      newAttrs = lengthenLine(el.attrs, end, len);
+    } else if (el.tag === 'rect') {
+      newAttrs = lengthenRect(el.attrs, end, len);
+    }
+    if (newAttrs === undefined) {
+      numTooShort += 1;
+    } else if (newAttrs) {
+      dwgMgr.reviseAttributesOfChild(dwg, el.attrs.id, newAttrs);
+      numChanged += 1;
+    }
+  });
+  if (numChanged > 0) {
+    // A resize handle would still mark a rect's or line's old corners.
+    dwgMgr.clearTempElements(dwg);
+    recordHistory(null, dwg);
+    rebuildIntersectPoints(dwg);
+  }
+  if (numTooShort > 0) {
+    alert(`${numTooShort} element${numTooShort > 1 ? 's were' : ' was'} too short to shorten by that much, and ${numTooShort > 1 ? 'were' : 'was'} left as ${numTooShort > 1 ? 'they were' : 'it was'}.`);
   }
   return null
 };
@@ -63831,6 +64128,21 @@ const actions = Object.freeze({
     },
     isoRight(appState, domRefs, dwg) {
       return isometric('right', appState, domRefs, dwg)
+    },
+    lengthenLeft(appState, domRefs, dwg) {
+      return lengthen('left', appState, domRefs, dwg)
+    },
+    lengthenRight(appState, domRefs, dwg) {
+      return lengthen('right', appState, domRefs, dwg)
+    },
+    lengthenUpper(appState, domRefs, dwg) {
+      return lengthen('upper', appState, domRefs, dwg)
+    },
+    lengthenLower(appState, domRefs, dwg) {
+      return lengthen('lower', appState, domRefs, dwg)
+    },
+    lengthenBoth(appState, domRefs, dwg) {
+      return lengthen('both', appState, domRefs, dwg)
     },
     editElement(appState, domRefs, dwg) {
       if (appState.selection.length === 0) {
@@ -64112,7 +64424,7 @@ const zoomToWindow = (appState, domRefs, zoomWindow) => {
 
 // Click-click tools like line, rectangle, oval, text, and measure.
 
-const createElement$1 = (modelPoint, appState, dwg) => {
+const createElement$2 = (modelPoint, appState, dwg) => {
   switch (appState.tool) {
     case 'line': {
       const args = [[modelPoint.x, modelPoint.y], [modelPoint.x, modelPoint.y]];
@@ -64328,7 +64640,7 @@ const clickClickTool = Object.freeze({
   createTempElement(event, appState, domRefs, dwg) {
     // Create the temporary rubber band element
     const modelPoint = adjustForSnapAndLock(event, appState, dwg);
-    const element = createElement$1(modelPoint, appState);
+    const element = createElement$2(modelPoint, appState);
     utils.clearMeasurement(domRefs);
     dwgMgr.pushTemp(dwg, element);
   },
@@ -64730,6 +65042,8 @@ function translateVirtualElement(el, dx, dy) {
       newAttrs.y = y - dy; // SVG y-axis is flipped relative to model space — see text.js's moveText
       if (el.modelPoint) {
         newModelPoint = { x: el.modelPoint.x + dx, y: el.modelPoint.y + dy };
+        // Vertical text turns about its model point, which just moved.
+        newAttrs.transform = text.textTransform(el.position, newModelPoint);
       }
       break
     }
@@ -65747,6 +66061,125 @@ const singleClickPreview = Object.freeze({
   hide: removePreview
 });
 
+// The Measure Area tool. Multi-click the corners of a polygon. The rubber band
+// always runs back to the first point. Click the first point again, or
+// double-click, to finish. The area is then written into the input box, e.g.
+//   Area = 12.5 ft² = 1,800 inch²
+// Nothing is added to the drawing or to the undo history.
+
+// For each sketch unit: [factor, label] pairs. A factor converts an area in
+// model units² (ft-in model units are inches) to the labeled unit.
+const areaUnits = {
+  px: [[1, "px²"]],
+  pt: [[1, "pt²"]],
+  in: [[1, "inch²"], [1 / 144, "ft²"]],
+  ft: [[1, "ft²"], [144, "inch²"]],
+  'ft-in': [[1 / 144, "ft²"], [1, "inch²"]],
+  mile: [[1, "mile²"], [640, "acre"]],
+  mm: [[1, "mm²"], [1e-6, "m²"]],
+  cm: [[1, "cm²"], [1e-4, "m²"]],
+  m: [[1, "m²"], [1e6, "mm²"]],
+  km: [[1, "km²"], [100, "ha"]]
+};
+
+// format.js writes Hurmet's TeX, e.g. 1{,}500, so convert it to plain text,
+// as dimensionLabel in elementObject.js does.
+const formatNum = (num, appState) => formatFloat(num, appState.roundingSpec, appState.decimalFormat)
+  .replace(/{,}/g, ",").replace(/\\/g, "");
+
+const areaText = (area, appState) => {
+  const units = areaUnits[appState.unit] || [[1, appState.unit + "²"]];
+  return "Area = " + units.map(([factor, label]) => {
+    return `${formatNum(area * factor, appState)} ${label}`
+  }).join(" = ")
+};
+
+// Shoelace formula.
+const polygonArea = points => {
+  let sum = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const q = points[(i + 1) % points.length];
+    sum += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(sum) / 2
+};
+
+// The rubber band runs through the clicked points, then the cursor, then back
+// to the first point.
+const shapeD = (points, cursor) => {
+  const pts = cursor ? [...points, cursor] : points;
+  return "M " + pts.map(p => `${p.x} ${p.y}`).join(" L ") + " Z"
+};
+
+const createElement$1 = modelPoint => ({
+  tag: 'path',
+  attrs: {
+    d: shapeD([modelPoint], null),
+    fill: "#0074D9",
+    'fill-opacity': 0.12,
+    stroke: "#0074D9",
+    'stroke-width': '1.5px',
+    'stroke-dasharray': "4,2"
+  },
+  // points holds the clicked points. snap.js reads the last one as the
+  // anchor for a lock and for the Local Δx, Δy readout.
+  points: [{ x: modelPoint.x, y: modelPoint.y, r: 0 }],
+  firstPoint: { x: modelPoint.x, y: modelPoint.y }
+});
+
+const isAreaText = str => /^Area = /.test(str.trim());
+
+const measureAreaTool = {
+  createTempElement(event, appState, domRefs, dwg) {
+    const modelPoint = adjustForSnapAndLock(event, appState, dwg);
+    if (isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = ""; }
+    dwgMgr.pushTemp(dwg, createElement$1(modelPoint));
+  },
+  update(event, appState, domRefs, dwg) {
+    const modelPoint = adjustForSnapAndLock(event, appState, dwg);
+    const element = dwgMgr.popRubberBand(dwg, appState);
+    element.attrs.d = shapeD(element.points, modelPoint);
+    dwgMgr.pushTemp(dwg, element);
+    utils.updateLocalCoords(domRefs, element.points.at(-1), modelPoint, appState);
+  },
+  // Add a clicked point. Return true if the click closed the polygon.
+  addPoint(event, appState, domRefs, dwg) {
+    const modelPoint = adjustForSnapAndLock(event, appState, dwg);
+    const element = dwgMgr.popRubberBand(dwg, appState);
+    const first = element.points[0];
+    // The temporary shape offers no snap points, so accept a click within
+    // the snap distance (10 screen pixels) of the first point.
+    const closeDistance = 10 / (appState.scaleFactor * appState.zoom);
+    if (element.points.length > 2 &&
+        Math.hypot(modelPoint.x - first.x, modelPoint.y - first.y) <= closeDistance) {
+      this.writeArea(element.points, appState, domRefs);
+      return true
+    }
+    const last = element.points.at(-1);
+    if (modelPoint.x !== last.x || modelPoint.y !== last.y) {
+      element.points.push({ x: modelPoint.x, y: modelPoint.y, r: 0 });
+    }
+    element.attrs.d = shapeD(element.points, null);
+    dwgMgr.pushTemp(dwg, element);
+    return false
+  },
+  finalize(appState, dwg, domRefs) {
+    // A double-click. Its two clicks have already added the final point.
+    const element = dwgMgr.popRubberBand(dwg, appState);
+    if (element) { this.writeArea(element.points, appState, domRefs); }
+  },
+  writeArea(points, appState, domRefs) {
+    utils.clearLocalCoords(domRefs);
+    if (points.length < 3) { return }
+    domRefs.inputBox.textContent = areaText(polygonArea(points), appState);
+  },
+  cancel(domRefs, dwg, appState) {
+    utils.clearLocalCoords(domRefs);
+    dwgMgr.popRubberBand(dwg, appState);
+  }
+};
+
 // Event listeners and handlers for menus and palettes.
 
 function flashButton(btn) {
@@ -65855,15 +66288,15 @@ function cancelSnapAndLock(appState) {
   appState.lock = 'unlock';
 }
 
-const circleCursors = ['offset', 'erase', 'reference', 'trim', 'extend', 'chamfer', 'fillet', 'join'];
+const circleCursors = ['offset', 'erase', 'reference', 'trim', 'chamfer', 'fillet', 'join'];
 
 // Switching to any of these tools starts a fresh drawing/editing operation
 // that shouldn't inherit a leftover selection, temporary-layer content
 // (dimension points, trim reference line, resize handles), or local-coord
 // display from whatever was active before. See clearTempAndSelection in workingState.js.
 const toolsThatClearWorkingState = [
-  'measure', 'image', 'line', 'polyline', 'rect', 'oval', 'polygon', 'library',
-  'arrow', 'dimension', 'text', 'trim', 'join', 'fillet', 'extend', 'erase'
+  'measure', 'measure-area', 'image', 'line', 'polyline', 'rect', 'oval', 'polygon', 'library',
+  'arrow', 'dimension', 'text', 'trim', 'join', 'fillet', 'erase'
 ];
 
 const dashFromType = {
@@ -65881,7 +66314,7 @@ const linecapFromType = {
   border: 'butt'
 };
 
-const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'extend', 'angular-array', 'resize', 'image'];
+const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'angular-array', 'resize', 'image'];
 
 const init$1 = (document, appState, domRefs, dwg) => {
   
@@ -65940,7 +66373,8 @@ const init$1 = (document, appState, domRefs, dwg) => {
           domRefs.cancelButton.classList.remove('visible');
           domRefs.okButton.classList.remove('visible');  
         }
-        domRefs.inputBox.textContent = '';
+        // Keep a Measure Area result until the next area measurement starts.
+        if (!isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = ''; }
         domRefs.inputBox.blur();
       }
       if (!domRefs.okButton.classList.contains('visible')) {
@@ -66418,7 +66852,8 @@ const handleKeyDown = (event, document, appState, domRefs, dwg, tool = null) => 
       .find(btn => (btn.getAttribute('data-key') || '').toLowerCase() === event.key.toLowerCase());
     toolBtn.click();
     if (appState.tool !== previousTool && appState.tool !== 'text') {
-      inputBox.textContent = '';
+      // Keep a Measure Area result, as a palette button click does.
+      if (!isAreaText(inputBox.textContent)) { inputBox.textContent = ''; }
       inputBox.blur();
     }
     if (appState.tool !== previousTool) {
@@ -66953,7 +67388,9 @@ const clickTool = Object.freeze({
             }
             case 'text': {
               const clone = structuredClone(el);
-              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor);
+              // A dimension, arrow, or dot label can't be saved as vertical text.
+              const allowVertical = !groups.isLeafGroupMember(el);
+              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor, allowVertical);
               if (appState.duplicateOnMove) {
                 utils.pushDuplicate(dwg, dwgMgr, newTextElement, groupIdMap);
                 newSelection.push(newTextElement);
@@ -66974,83 +67411,6 @@ const clickTool = Object.freeze({
         resizeHandle.refresh(appState, dwg);
         break
       }
-      case 'extend': {
-          const modelPoint = adjustForSnapAndLock(event, appState, dwg);
-          const [element, segment] = nearestElementAndSegment(modelPoint, appState, dwg);
-          if (element) {
-            switch(element.tag) {
-              case 'circle':
-              case 'ellipse':
-              case 'rect':
-              case 'polygon':
-              case 'text':
-                // Do nothing. We don't extend these types.
-                break
-              case 'line': {
-                // Determine which end to extend based on proximity to modelPoint.
-                const distToStart = utils.distance(modelPoint, { x: segment.x1, y: segment.y1 });
-                const distToEnd = utils.distance(modelPoint, { x: segment.x2, y: segment.y2 });
-                let newAttrs = {};
-                // Extend by measurement[0]. Positve = lengthen, negative = shorten.
-                const extendBy = measurement[0] || 0;
-                if (distToStart < distToEnd) {
-                  // Extend the start point.
-                  const lineAngle = Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1);
-                  const newX1 = segment.x1 - extendBy * Math.cos(lineAngle);
-                  const newY1 = segment.y1 - extendBy * Math.sin(lineAngle);
-                  newAttrs = { x1: newX1, y1: newY1 };
-                } else {
-                  // Extend the end point.
-                  const lineAngle = Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1);
-                  const newX2 = segment.x2 + extendBy * Math.cos(lineAngle);
-                  const newY2 = segment.y2 + extendBy * Math.sin(lineAngle);
-                  newAttrs = { x2: newX2, y2: newY2 };
-                }
-                dwgMgr.reviseAttributesOfChild(dwg, element.attrs.id, newAttrs);
-                recordHistory(null, dwg);
-                rebuildIntersectPoints(dwg);
-                break
-              }
-              case 'path': {
-                if (element.attrs['data-freehand']) {
-                  alert("Extend is not supported for freehand strokes.");
-                  break
-                }
-                // Extend the nearest path endpoint.
-                if (!element.points || element.points.length < 2) { break }
-                const startPt = element.points[0];
-                const endPt = element.points[element.points.length - 1];
-                const distToStart = utils.distance(modelPoint, startPt);
-                const distToEnd = utils.distance(modelPoint, endPt);
-                const extendBy = measurement[0] || 0;
-                let newPoints = structuredClone(element.points);
-                if (distToStart < distToEnd) {
-                  // Extend the start point.
-                  const nextPt = element.points[1];
-                  const lineAngle = Math.atan2(nextPt.y - startPt.y, nextPt.x - startPt.x);
-                  const newX = startPt.x - extendBy * Math.cos(lineAngle);
-                  const newY = startPt.y - extendBy * Math.sin(lineAngle);
-                  newPoints[0] = { x: newX, y: newY, r: 0 };
-                } else {
-                  // Extend the end point.
-                  const prevPt = element.points[element.points.length - 2];
-                  const lineAngle = Math.atan2(endPt.y - prevPt.y, endPt.x - prevPt.x);
-                  const newX = endPt.x + extendBy * Math.cos(lineAngle);
-                  const newY = endPt.y + extendBy * Math.sin(lineAngle);
-                  newPoints[newPoints.length - 1] = { x: newX, y: newY, r: 0 };
-                }
-                const newD = utils.pointsToD(newPoints);
-                dwgMgr.reviseAttributesOfChild(dwg, element.attrs.id, { d: newD }, newPoints);
-                recordHistory(null, dwg);
-                rebuildIntersectPoints(dwg);
-                break
-              }
-              default:
-                console.log('Extend is only supported for lines and paths right now.');
-                return
-            }
-          }
-        }
       case 'fillet': {
         const modelPoint = adjustForSnapAndLock(event, appState, dwg);
         const [element] = nearestElementAndSegment(modelPoint, appState, dwg);
@@ -70169,7 +70529,7 @@ const eraseSegment = (event, appState, dwg) => {
 // Tools whose clicks place points. Tools whose clicks pick an element are left out.
 const eligibleTools = new Set([
   'line', 'rect', 'oval', 'polygon', 'polyline', 'arrow', 'arc', 'dimension', 'text',
-  'measure', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
+  'measure', 'measure-area', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
 ]);
 
 let markerNode = null;
@@ -70534,7 +70894,7 @@ const sketchCss = `
   padding: 0.3em 0.5em;
 }
 .menu-edit {
-  min-width: 150px;
+  min-width: 170px;
 }
 
 /* A thin line between groups of menu buttons. */
@@ -70583,6 +70943,18 @@ const sketchCss = `
 .menu-btn:hover {
   background: #e6f2ff;
   color: #0078d7;
+}
+
+/* Save is disabled when the document has no file to save to. */
+.menu-btn:disabled {
+  color: #aaa;
+  background: none;
+  cursor: default;
+}
+
+/* The Sketch menu heading blinks during a save, so the author sees it happen. */
+.menu-heading.saving {
+  background: #cde6ff;
 }
 
 /* Overlay menu-dialogs above the UI, without displacing layout */
@@ -70763,6 +71135,26 @@ const sketchCss = `
   width: 100%;
   min-width: 100px;
   /* Optional: adjust padding as needed */
+}
+
+/* Edit | Lengthen: a disclosure that opens its commands in place. */
+/* A summary inherits the page's font, but the buttons get the browser's
+   button font (Arial in Chromium), so name it to match them. */
+.menu-details summary {
+  margin: 0.15em 0;
+  font-family: Arial, sans-serif;
+  font-size: 12pt;
+  color: #222;
+  cursor: pointer;
+}
+
+.menu-details summary:hover {
+  background: #e6f2ff;
+  color: #0078d7;
+}
+
+.menu-details .menu-btn {
+  padding-left: 1.2em;
 }
 
 .menu-dropdown .menu-btn .key-hint {
@@ -70996,12 +71388,14 @@ const sketchHtml = `
               </svg>
               <span class="key-hint">D</span>
             </button>
-            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
-              <svg width="32" height="32" viewBox="-1 -1 18 18">
-                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
-                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
-                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
+            <button type="button" class="palette-btn" title="Measure area&#10;Multi-click. Double-click to finalize." data-tool="measure-area" data-key="">
+              <svg width="32" height="32" viewBox="0 0 32 32">
+                <defs><clipPath id="measure-area-icon-clip"><path d="M15 8 H24 V24 H8 V15 Z"/></clipPath></defs>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="#f5f5f5"/>
+                <path d="M-26 32 L6 0 M-21 32 L11 0 M-16 32 L16 0 M-11 32 L21 0 M-6 32 L26 0 M-1 32 L31 0 M4 32 L36 0 M9 32 L41 0 M14 32 L46 0 M19 32 L51 0 M24 32 L56 0 M29 32 L61 0" stroke="#222" stroke-width="1" clip-path="url(#measure-area-icon-clip)"/>
+                <path d="M15 8 H24 V24 H8 V15 Z" fill="none" stroke="#222" stroke-width="2" stroke-linejoin="round"/>
               </svg>
+              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Line&#10;Click-click" data-tool="line" data-key="L">
               <svg width="32" height="32" viewBox="0 0 32 32">
@@ -71137,12 +71531,12 @@ const sketchHtml = `
               </svg>
               <span class="key-hint"></span>
             </button>
-            <button type="button" class="palette-btn" title="Lengthen|Shorten&#10;Write a distance and click on a line" data-tool="extend" data-key="">
-              <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="2" y1="24" x2="17" y2="9" stroke="#000" stroke-width="2" />
-                <line x1="17" y1="9" x2="22" y2="4" stroke="#00e676" stroke-width="2" />
+            <button type="button" class="palette-btn" title="Insert Image&#10;Write a URL, then click." data-tool="image" data-key="">
+              <svg width="32" height="32" viewBox="-1 -1 18 18">
+                <path fill="#000000" d="M14.998 2c0.001 0.001 0.001 0.001 0.002 0.002v11.996c-0.001 0.001-0.001 0.001-0.002 0.002h-13.996c-0.001-0.001-0.001-0.001-0.002-0.002v-11.996c0.001-0.001 0.001-0.001 0.002-0.002h13.996zM15 1h-14c-0.55 0-1 0.45-1 1v12c0 0.55 0.45 1 1 1h14c0.55 0 1-0.45 1-1v-12c0-0.55-0.45-1-1-1v0z"></path>
+                <path fill="#000000" d="M13 4.5c0 0.828-0.672 1.5-1.5 1.5s-1.5-0.672-1.5-1.5 0.672-1.5 1.5-1.5 1.5 0.672 1.5 1.5z"></path>
+                <path fill="#000000" d="M14 13h-12v-2l3.5-6 4 5h1l3.5-3z"></path>
               </svg>
-              <span class="key-hint"></span>
             </button>
             <button type="button" class="palette-btn" title="Erase Line Segment&#10;Click" data-tool="erase" data-key="">
               <svg width="24" height="24" viewBox="0 0 20 20">
@@ -71303,8 +71697,9 @@ const sketchHtml = `
             <button class="menu-btn" data-menu="properties">Sketch Properties…</button>
             <button class="menu-btn" data-menu="shape">Shape Library…</button>
             <button class="menu-btn" data-menu="editSource">Edit source</button>
+            <button class="menu-btn keyed" data-menu="save" title="Save the Hurmet document, with this sketch as it is now, to its file. Sketch stays open.">Save<span class="shortcut">Ctrl S</span></button>
             <button class="menu-btn" data-menu="close" title="Close Sketch and write the sketch into the Hurmet document.">Close</button>
-            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened.">Cancel</button>
+            <button class="menu-btn" data-menu="cancel" title="Close Sketch and discard the changes made since it opened or was last saved.">Cancel</button>
           </div>
           <div id="shape-library-dialog" class="menu-dialog">
             <div class="shape-library-heading">Recent</div>
@@ -71397,28 +71792,6 @@ const sketchHtml = `
             </div>
           </div>
         </div>
-        <div id="edit-menu" class="menu-section"><!--Edit-->
-          <button type="button" class="menu-heading">
-            Edit <span class="menu-caret">&#9660;</span>
-          </button>
-          <div class="menu-dropdown menu-edit">
-            <button class="menu-btn" data-menu="group">Group</button>
-            <button class="menu-btn" data-menu="ungroup">Ungroup</button>
-            <button class="menu-btn" data-menu="moveToFront">Move to front</button>
-            <button class="menu-btn" data-menu="moveToBack">Move to back</button>
-            <button class="menu-btn" data-menu="isoTop">…to Isometric Top</button>
-            <button class="menu-btn" data-menu="isoRight">…to Isometric Right</button>
-            <button class="menu-btn" data-menu="isoLeft">…to Isometric Left</button>
-            <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
-            <hr class="menu-separator">
-            <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
-            <button class="menu-btn keyed" data-menu="redo" title="Redo the last change that was undone.">Redo<span class="shortcut">Ctrl Y</span></button>
-            <button class="menu-btn keyed" data-menu="cut" title="Copy the selected shapes to the clipboard, then delete them.">Cut<span class="shortcut">Ctrl X</span></button>
-            <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
-            <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
-            <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
-          </div>
-        </div>
         <div id="zoom-menu" class="menu-section"><!--Zoom-->
           <button type="button" class="menu-heading">
             Zoom <span class="menu-caret">&#9660;</span>
@@ -71431,6 +71804,39 @@ const sketchHtml = `
             <button class="menu-btn" data-menu="extents">Extents</button>
             <button class="menu-btn" data-menu="selection">Selection</button>
             <button class="menu-btn" data-menu="previous">Previous</button>
+          </div>
+        </div>
+        <div id="edit-menu" class="menu-section"><!--Edit-->
+          <button type="button" class="menu-heading">
+            Edit <span class="menu-caret">&#9660;</span>
+          </button>
+          <div class="menu-dropdown menu-edit">
+            <button class="menu-btn" data-menu="group">Group</button>
+            <button class="menu-btn" data-menu="ungroup">Ungroup</button>
+            <button class="menu-btn" data-menu="moveToFront">Move to front</button>
+            <button class="menu-btn" data-menu="moveToBack">Move to back</button>
+            <details class="menu-details">
+              <summary>Transform</summary>
+              <button class="menu-btn" data-menu="isoTop">into Isometric Top</button>
+              <button class="menu-btn" data-menu="isoRight">into Isometric Right</button>
+              <button class="menu-btn" data-menu="isoLeft">into Isometric Left</button>
+            </details>
+            <details class="menu-details">
+              <summary title="Lengthen all selected lines by the value in the input box.&#10;Write a negative number to shorten.">Lengthen</summary>
+              <button class="menu-btn" data-menu="lengthenLeft">left end(s)</button>
+              <button class="menu-btn" data-menu="lengthenRight">right end(s)</button>
+              <button class="menu-btn" data-menu="lengthenUpper">upper end(s)</button>
+              <button class="menu-btn" data-menu="lengthenLower">lower end(s)</button>
+              <button class="menu-btn" data-menu="lengthenBoth">both ends</button>
+            </details>
+            <button class="menu-btn" data-menu="editElement" title="Edit selected element…">Edit element…</button>
+            <hr class="menu-separator">
+            <button class="menu-btn keyed" data-menu="undo" title="Undo the last change to the sketch.">Undo<span class="shortcut">Ctrl Z</span></button>
+            <button class="menu-btn keyed" data-menu="redo" title="Redo the last change that was undone.">Redo<span class="shortcut">Ctrl Y</span></button>
+            <button class="menu-btn keyed" data-menu="cut" title="Copy the selected shapes to the clipboard, then delete them.">Cut<span class="shortcut">Ctrl X</span></button>
+            <button class="menu-btn keyed" data-menu="copy" title="Copy the selected shapes to the clipboard. Paste them into this sketch or into a sketch in another browser tab.">Copy<span class="shortcut">Ctrl C</span></button>
+            <button class="menu-btn keyed" data-menu="paste" title="Paste shapes copied from a sketch. They follow the pointer. Click to place them, or press Esc to cancel. Ctrl V also pastes an image, without the browser's clipboard prompt.">Paste<span class="shortcut">Ctrl V</span></button>
+            <button class="menu-btn keyed" data-menu="delete" title="Delete the selected shapes.">Delete<span class="shortcut">Del</span></button>
           </div>
         </div>
         <div class="menu-section"><!--Stroke-->
@@ -71775,6 +72181,7 @@ const sketchHtml = `
             <option value="middle" selected>Middle</option>
             <option value="left">Left</option>
             <option value="right">Right</option>
+            <option value="vertical">Vertical</option>
           </select>
           <!-- Values are px: 1 pt = 4/3 px -->
           <select id="font-size" title="Font size">
@@ -71993,7 +72400,6 @@ const eventLoopBody = function*() {
           break
         }
         case 'rotate':
-        case 'extend':
         case 'resize':
         case 'angular-array':
         case 'fillet':
@@ -72184,7 +72590,8 @@ const eventLoopBody = function*() {
           multiClickTool.createTempElement(event, appState, domRefs$1, dwg);
           lastTapTime = Date.now();
           while (event = yield) {
-            event.preventDefault();
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault(); }
             if (event.type === 'pointerup') {
               const currentTime = Date.now();
               if (currentTime - lastTapTime > 300) {
@@ -72211,13 +72618,40 @@ const eventLoopBody = function*() {
           }
           break
         }
+        case 'measure-area': {
+          // Multi-click. Finish with a double click or a click on the first point.
+          // Abort with a tool change.
+          measureAreaTool.createTempElement(event, appState, domRefs$1, dwg);
+          lastTapTime = Date.now();
+          while (event = yield) {
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault(); }
+            if (event.type === 'pointerup') {
+              const currentTime = Date.now();
+              if (currentTime - lastTapTime > 300) {
+                if (measureAreaTool.addPoint(event, appState, domRefs$1, dwg)) { break }
+                lastTapTime = currentTime;
+              } else {
+                measureAreaTool.finalize(appState, dwg, domRefs$1);
+                break
+              }
+            } else if (event.type === 'pointermove') {
+              measureAreaTool.update(event, appState, domRefs$1, dwg);
+            } else if (event.type === 'keydown' || event.type === 'toolswitch') {
+              const mustBreak = menuListeners.handleKeyDown(event, document, appState, domRefs$1, dwg, measureAreaTool);
+              if (mustBreak) { break }
+            }
+          }
+          break
+        }
         case 'dimension': {
           // Multi-click action. Finalize with double click. Abort with a tool change.
           dimensionTool.initiate(event, appState, domRefs$1, dwg);
           dimensionTool.addPoint(event, appState, domRefs$1, dwg);
           lastTapTime = Date.now();
           while (event = yield) {
-            event.preventDefault();
+            // A tool button's 'toolswitch' event has no preventDefault.
+            if (event.preventDefault) { event.preventDefault(); }
             if (event.type === 'pointerup') {
               const currentTime = Date.now();
               if (currentTime - lastTapTime > 300) {
@@ -72593,6 +73027,10 @@ function init(sketch) {
 // Hurmet opens Sketch as a modal dialog. See SketchView in ../nodeviews.js.
 let dialog = null;
 let closeCallback = null; // Given the sketch's source on Close.
+let saveCallback = null;  // Saves the Hurmet document with the sketch's source. Null if Save is disabled.
+// The source written by the latest Save, or null if there was none since the sketch opened.
+// Cancel restores it, so that the document matches its file.
+let savedSource = null;
 
 // Cancel any operation in progress and clear the selection and the input box.
 const settle = () => {
@@ -72622,24 +73060,44 @@ const loadSource = source => {
   rebuildIntersectPoints(dwg);
 };
 
-// Close the dialog. With `keep` (the Close button), pass the sketch's source to the
-// callback, with `frame` and `scene` fitted to the drawing. An empty sketch gives "".
-// Without it (the Cancel button), the changes are discarded and the callback gets null.
-const closeSketch = keep => {
-  settle();
-  let source = null;
-  if (keep) {
-    source = "";
-    // computeFrame measures the rendered drawing, so it runs before the dialog closes.
-    const frame = utils.computeFrame(appState, domRefs$1);
-    if (frame) {
-      source = stringify({ ...appState, ...sceneHeaderOf(appState), ...frame }, dwg);
-    }
-  }
+// The sketch's source, with `frame` and `scene` fitted to the drawing. An empty sketch gives "".
+// computeFrame measures the rendered drawing, so this runs while the dialog is open.
+const currentSource = () => {
+  const frame = utils.computeFrame(appState, domRefs$1);
+  return frame
+    ? stringify({ ...appState, ...sceneHeaderOf(appState), ...frame }, dwg)
+    : ""
+};
+
+// Take the callback for the end of this Sketch session, so that it runs only once.
+const takeCloseCallback = () => {
   const callback = closeCallback;
   closeCallback = null;
+  saveCallback = null;
+  return callback
+};
+
+// Close the dialog. With `keep` (the Close button), pass the sketch's source to the callback.
+// Without it (the Cancel button), the changes are discarded. The callback gets the source
+// from the latest Save, if any, or else null.
+const closeSketch = keep => {
+  settle();
+  const source = keep ? currentSource() : savedSource;
+  const callback = takeCloseCallback();
   dialog.close();
   if (callback) { callback(source); }
+};
+
+// Save the Hurmet document, with the sketch as it is now, to the document's file.
+// Sketch stays open. The Sketch menu heading blinks, as Hurmet's Save button does.
+const saveSketch = () => {
+  if (!saveCallback) { return }
+  settle();
+  savedSource = currentSource();
+  saveCallback(savedSource);
+  const heading = dialog.querySelector('#main-menu .menu-heading');
+  heading.classList.add('saving');
+  setTimeout(() => heading.classList.remove('saving'), 500);
 };
 
 const createDialog = () => {
@@ -72653,6 +73111,13 @@ const createDialog = () => {
   // Esc is the Select tool's key, so it must not close the dialog.
   dialog.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); }
+    // Ctrl-S saves, as in Hurmet. Stop it here: S is also the Select tool's key, and the
+    // browser would offer to save the web page. When Save is disabled, Ctrl-S does nothing.
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      event.stopPropagation();
+      saveSketch();
+    }
   });
   dialog.addEventListener('cancel', event => event.preventDefault());
   // If the browser closes the dialog anyway, treat it as Cancel.
@@ -72660,19 +73125,21 @@ const createDialog = () => {
   // since. Its callback then belongs to the new session.
   dialog.addEventListener('close', () => {
     if (dialog.open) { return }
-    const callback = closeCallback;
-    closeCallback = null;
-    if (callback) { callback(null); }
+    const callback = takeCloseCallback();
+    if (callback) { callback(savedSource); }
   });
   const mainMenuButton = name => dialog.querySelector(`#main-menu .menu-btn[data-menu="${name}"]`);
   mainMenuButton('close').addEventListener('click', () => closeSketch(true));
   mainMenuButton('cancel').addEventListener('click', () => closeSketch(false));
+  mainMenuButton('save').addEventListener('click', saveSketch);
 };
 
 // Open the Sketch dialog on the drawing written in `source` ("" for a new sketch).
 // On Close, `callback` gets the new source, or "" if the sketch is empty.
-// On Cancel, it gets null.
-const openSketch = (source, callback) => {
+// On Cancel, it gets null, or the source from the latest Save.
+// `save`, if given, is called with the sketch's source by the Save button and Ctrl-S.
+// It saves the Hurmet document. Without it, Save is disabled.
+const openSketch = (source, callback, save = null) => {
   const isFirstOpen = !dialog;
   if (isFirstOpen) { createDialog(); }
   dialog.showModal(); // Before init, so that the canvas has a size.
@@ -72685,6 +73152,9 @@ const openSketch = (source, callback) => {
     return
   }
   closeCallback = callback;
+  saveCallback = save;
+  savedSource = null;
+  dialog.querySelector('#main-menu .menu-btn[data-menu="save"]').disabled = !save;
 };
 
 // Write the result of the Sketch dialog into the document.
@@ -75253,6 +75723,27 @@ ${savedPathData.body}`;
   }
 }
 
+// For the Save button in the Sketch dialog. Return a function that saves the document
+// with a sketch's new source in it, or null if the document has no file to re-save to.
+// `getTarget` returns the { node, pos } of the sketch being edited, or {} for a new sketch.
+// The open document is not changed. The sketch goes into it when Sketch closes.
+// placeSketch dispatches to a stand-in view, which just collects the new state.
+function sketchSaver(view, getTarget = () => ({})) {
+  const attrs = view.state.doc.attrs;
+  if (!(window.showOpenFilePicker && attrs.saveIsValid && attrs.fileHandle)) { return null }
+  return source => {
+    const { node = null, pos = null } = getTarget();
+    if (node && pos == null) { return } // The sketch is no longer in the document.
+    const standIn = {
+      state: view.state,
+      dispatch(tr) { this.state = this.state.apply(tr); },
+      focus() {}
+    };
+    placeSketch(standIn, source, node, pos);
+    saveFileAsMarkdown(standIn.state, standIn);
+  }
+}
+
 function saveFile() {
   return new MenuItem({
     title: window.showOpenFilePicker
@@ -75554,7 +76045,7 @@ function insertSketch(nodeType) {
     enable(state) { return canInsert(state, nodeType) },
     run(state, _, view) {
       // Cancel, or an empty sketch, inserts nothing.
-      openSketch("", source => placeSketch(view, source));
+      openSketch("", source => placeSketch(view, source), sketchSaver(view));
     }
   })
 }
@@ -78445,7 +78936,7 @@ class SketchView {
       const pos = this.getPos();
       if (pos == null) { return }
       placeSketch(this.outerView, source, this.node, pos);
-    });
+    }, sketchSaver(this.outerView, () => ({ node: this.node, pos: this.getPos() })));
   }
 
   deselectNode() {

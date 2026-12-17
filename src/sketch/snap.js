@@ -1,4 +1,4 @@
-import { getChildren, getTemp } from './dwgAccess.js'
+import { getChildren, getTemp, getTempUI } from './dwgAccess.js'
 import {  utils } from './utils.js'
 import { catmullRomToBezierSegments, bezierSegmentsToLineSegments } from './freehandMath.js'
 import { isElliptical, ellipticalArcParams, ellipsePoint, isParamOnArc, lineArcIntersections } from './arcStep.js'
@@ -7,7 +7,7 @@ import { isElliptical, ellipticalArcParams, ellipsePoint, isParamOnArc, lineArcI
 
 const ovalOrRect = ['oval', 'rect'];
 
-// The point found by the most recent end/mid/centroid/nearest/intersection snap,
+// The point found by the most recent end/mid/centroid/nearest/intersection/perpendicular snap,
 // or null if that call found none in range (or used another snap mode).
 // Read by snapMarker.js to show the user where the next click will land.
 let snapHit = null
@@ -37,6 +37,22 @@ const anchorPoint = element => {
   }
   return element.firstPoint
 }
+
+// The last blue dot the Dimension tool has placed, or null.
+const lastDimensionDot = (appState, dwg) => {
+  if (appState.tool !== 'dimension') { return null }
+  const dots = getTempUI(dwg)
+  if (dots.length === 0) { return null }
+  const dot = dots[dots.length - 1]
+  return { x: dot.attrs.cx, y: dot.attrs.cy }
+}
+
+// The Move and Duplicate tools draw no temp element; their first click is the
+// start point that moveTool.js keeps in appState._moveState. The Dimension tool
+// draws none either; its clicks are blue dots on the temporary layer.
+const currentAnchor = (appState, dwg) =>
+  anchorPoint(getTemp(dwg)) || appState._moveState?.startPoint ||
+  lastDimensionDot(appState, dwg) || null
 
 // Elements eligible to participate in 'intersection' snap. A freehand stroke
 // approximates its curve with dozens/hundreds of tiny line segments (see the
@@ -263,7 +279,7 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'perpendicular': {
       // Find the nearest line segment to the current modelPoint, within 10 pixels.
       // Snap to a point perpendicular to the extension of that line segment.
-      const firstPoint = anchorPoint(getTemp(dwg))
+      const firstPoint = currentAnchor(appState, dwg)
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces)
       // Find the nearest point and the segment it lies on
@@ -288,9 +304,7 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
           if (ab2 !== 0) {
             const AP = { x: firstPoint.x - A.x, y: firstPoint.y - A.y }
             const t = (AP.x * AB.x + AP.y * AB.y) / ab2
-            const perp = { x: A.x + t * AB.x, y: A.y + t * AB.y }
-            modelPoint.x = perp.x
-            modelPoint.y = perp.y
+            snapHit = { x: A.x + t * AB.x, y: A.y + t * AB.y }
           }
         } else if (bestSeg.type === 'circle' || bestSeg.type === 'arc') {
           // Find the line from firstPoint to the center of the circle
@@ -309,15 +323,17 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
             }
           }
           // Find the point on the circle that is perpendicular to this line
-          modelPoint.x = cx + (dx / distToCenter) * Math.abs(bestSeg.r)
-          modelPoint.y = cy + (dy / distToCenter) * Math.abs(bestSeg.r)
+          snapHit = {
+            x: cx + (dx / distToCenter) * Math.abs(bestSeg.r),
+            y: cy + (dy / distToCenter) * Math.abs(bestSeg.r)
+          }
         }
       }
       break
     }
     case 'tangent': {
       // Snap to a point on a circle or ellipse that is tangent to the line from firstPoint to modelPoint
-      const firstPoint = anchorPoint(getTemp(dwg))
+      const firstPoint = currentAnchor(appState, dwg)
       if (!firstPoint) break; // Need a first point to define the line
       const segments = getChildren(dwg).flatMap(child => child.segments || []).flatMap(withPieces)
       // Find the nearest circle or ellipse to the current modelPoint
@@ -429,12 +445,12 @@ export const adjustForSnapAndLock = (event, appState, dwg) => {
     case 'unlock':
       break
     case 'x': {
-      const anchor = anchorPoint(getTemp(dwg))
+      const anchor = currentAnchor(appState, dwg)
       if (anchor) { modelPoint.y = anchor.y }
       break
     }
     case 'y': {
-      const anchor = anchorPoint(getTemp(dwg))
+      const anchor = currentAnchor(appState, dwg)
       if (anchor) { modelPoint.x = anchor.x }
       break
     }

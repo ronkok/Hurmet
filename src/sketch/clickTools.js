@@ -329,7 +329,9 @@ export const clickTool = Object.freeze({
             }
             case 'text': {
               const clone = structuredClone(el)
-              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor)
+              // A dimension, arrow, or dot label can't be saved as vertical text.
+              const allowVertical = !groups.isLeafGroupMember(el)
+              const newTextElement = text.rotateText(clone.text, el, angle, cx, cy, appState.scaleFactor, allowVertical)
               if (appState.duplicateOnMove) {
                 utils.pushDuplicate(dwg, dwgMgr, newTextElement, groupIdMap)
                 newSelection.push(newTextElement)
@@ -350,83 +352,6 @@ export const clickTool = Object.freeze({
         resizeHandle.refresh(appState, dwg)
         break
       }
-      case 'extend': {
-          const modelPoint = adjustForSnapAndLock(event, appState, dwg)
-          const [element, segment, segIndex] = nearestElementAndSegment(modelPoint, appState, dwg)
-          if (element) {
-            switch(element.tag) {
-              case 'circle':
-              case 'ellipse':
-              case 'rect':
-              case 'polygon':
-              case 'text':
-                // Do nothing. We don't extend these types.
-                break
-              case 'line': {
-                // Determine which end to extend based on proximity to modelPoint.
-                const distToStart = utils.distance(modelPoint, { x: segment.x1, y: segment.y1 })
-                const distToEnd = utils.distance(modelPoint, { x: segment.x2, y: segment.y2 })
-                let newAttrs = {}
-                // Extend by measurement[0]. Positve = lengthen, negative = shorten.
-                const extendBy = measurement[0] || 0
-                if (distToStart < distToEnd) {
-                  // Extend the start point.
-                  const lineAngle = Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1)
-                  const newX1 = segment.x1 - extendBy * Math.cos(lineAngle)
-                  const newY1 = segment.y1 - extendBy * Math.sin(lineAngle)
-                  newAttrs = { x1: newX1, y1: newY1 }
-                } else {
-                  // Extend the end point.
-                  const lineAngle = Math.atan2(segment.y2 - segment.y1, segment.x2 - segment.x1)
-                  const newX2 = segment.x2 + extendBy * Math.cos(lineAngle)
-                  const newY2 = segment.y2 + extendBy * Math.sin(lineAngle)
-                  newAttrs = { x2: newX2, y2: newY2 }
-                }
-                dwgMgr.reviseAttributesOfChild(dwg, element.attrs.id, newAttrs)
-                recordHistory(null, dwg)
-                rebuildIntersectPoints(dwg)
-                break
-              }
-              case 'path': {
-                if (element.attrs['data-freehand']) {
-                  alert("Extend is not supported for freehand strokes.")
-                  break
-                }
-                // Extend the nearest path endpoint.
-                if (!element.points || element.points.length < 2) { break }
-                const startPt = element.points[0]
-                const endPt = element.points[element.points.length - 1]
-                const distToStart = utils.distance(modelPoint, startPt)
-                const distToEnd = utils.distance(modelPoint, endPt)
-                const extendBy = measurement[0] || 0
-                let newPoints = structuredClone(element.points)
-                if (distToStart < distToEnd) {
-                  // Extend the start point.
-                  const nextPt = element.points[1]
-                  const lineAngle = Math.atan2(nextPt.y - startPt.y, nextPt.x - startPt.x)
-                  const newX = startPt.x - extendBy * Math.cos(lineAngle)
-                  const newY = startPt.y - extendBy * Math.sin(lineAngle)
-                  newPoints[0] = { x: newX, y: newY, r: 0 }
-                } else {
-                  // Extend the end point.
-                  const prevPt = element.points[element.points.length - 2]
-                  const lineAngle = Math.atan2(endPt.y - prevPt.y, endPt.x - prevPt.x)
-                  const newX = endPt.x + extendBy * Math.cos(lineAngle)
-                  const newY = endPt.y + extendBy * Math.sin(lineAngle)
-                  newPoints[newPoints.length - 1] = { x: newX, y: newY, r: 0 }
-                }
-                const newD = utils.pointsToD(newPoints)
-                dwgMgr.reviseAttributesOfChild(dwg, element.attrs.id, { d: newD }, newPoints)
-                recordHistory(null, dwg)
-                rebuildIntersectPoints(dwg)
-                break
-              }
-              default:
-                console.log('Extend is only supported for lines and paths right now.')
-                return
-            }
-          }
-        }
       case 'fillet': {
         const modelPoint = adjustForSnapAndLock(event, appState, dwg)
         const [element, segment, segIndex] = nearestElementAndSegment(modelPoint, appState, dwg)

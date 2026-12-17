@@ -1,6 +1,6 @@
 // snapMarker.js
 
-// A gray dot at the point an End, Mid, Center, Nearest, or Intersect snap has
+// A gray dot at the point an End, Mid, Center, Nearest, Intersect, or Perpendicular snap has
 // found, so the user can see where the next click will land, even before the
 // first click of a tool, when there is no rubber band to show it. Like
 // singleClickPreview.js, it is a real SVG element appended to the
@@ -13,7 +13,7 @@ import { getSnapHit } from './snap.js'
 // Tools whose clicks place points. Tools whose clicks pick an element are left out.
 const eligibleTools = new Set([
   'line', 'rect', 'oval', 'polygon', 'polyline', 'arrow', 'arc', 'dimension', 'text',
-  'measure', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
+  'measure', 'measure-area', 'move', 'duplicate', 'rotate', 'mirror', 'resize', 'library', 'image'
 ])
 
 let markerNode = null

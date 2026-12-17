@@ -21,7 +21,7 @@ const stringRegEx = /^"(?:[^"]|"")*"/
 // The rest of a text string, after its opening quote, up to its closing quote.
 const textContentRegEx = /^(?:[^"]|"")*"/
 // What may follow a text string's closing quote on the same line.
-const textPositionRegEx = /^\s*(?:,\s*"(above|leader|middle|below)?(left|right)?")?\s*$/i
+const textPositionRegEx = /^\s*(?:,\s*"(?:(vertical)|(above|leader|middle|below)?(left|right)?)")?\s*$/i
 
 // Remove the surrounding quotes of a string token, and turn each "" into ".
 const unquote = token => token.slice(1, -1).replace(/""/g, '"')
@@ -195,7 +195,7 @@ const parseText = (str, appState) => {
   const tail = rest.slice(contentMatch[0].length, posEOL === -1 ? rest.length : posEOL)
   const positionMatch = tail.match(textPositionRegEx)
   if (!positionMatch) { throw new Error(`Invalid text command`) }
-  const textPosition = (positionMatch[1] || "") + (positionMatch[2] || "") || "middle"
+  const textPosition = (positionMatch[1] || positionMatch[2] || "") + (positionMatch[3] || "") || "middle"
   // Build via text.js's createTextElement so a parsed text element has the
   // same shape (attrs naming, modelPoint, position) as one created by the
   // text tool, dimension tool, or arrow label — see shapeParse.js's history
