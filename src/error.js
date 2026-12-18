@@ -119,7 +119,9 @@ const errorMessages = Object.freeze({
     LM_LIT_NAME: "Error. Each name in a labeled matrix must be a string.",
     LM_MIXED:   "Error. All the data elements of a labeled matrix must be of the same " +
                 "type, and none may be a vector or matrix.",
-    RANGE_IN_MAT: "Error. A matrix element cannot be a range."
+    RANGE_IN_MAT: "Error. A matrix element cannot be a range.",
+    STEP_INDEX: "Error. A range used as an index cannot have a step. Write it as start:end.",
+    LM_KEY:     "Error. No row or column named “@” in this labeled matrix."
   }
 })
 

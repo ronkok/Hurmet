@@ -300,6 +300,75 @@ const displayAlt = (value, formatSpec, decimalFormat, suffix = "") => {
   return str + " :)"
 }
 
+const access = (oprnd, args) => {
+  // Key access, as in 𝐏.DC, 𝐏["A1-0"], 𝐏["A1-0", "DC"], or 𝐏[2, 1].
+  // Names become numeric indices. The plain data then goes to Matrix.submatrix, so the
+  // result is a plain matrix, vector, or scalar, with the unit of the labeled matrix.
+  const value = oprnd.value
+  const data = unwrap(oprnd)
+  const all = { value: Rnl.zero, unit: null, dtype: dt.RATIONAL }
+  const indexOf = n => ({ value: Rnl.fromNumber(n + 1), unit: null, dtype: dt.RATIONAL })
+  const isName = arg => arg.dtype === dt.STRING
+  if (!args.some(isName)) {
+    // Numeric indices work as they do on the plain matrix.
+    const colIndex = args.length === 2 ? args[1] : isVector(data) ? null : all
+    return Matrix.submatrix(data, args[0], colIndex)
+  }
+  // Treat the data as two-dimensional, so that a named row or column of a single-row or
+  // single-column labeled matrix gets the right shape.
+  const grid = {
+    value: rowsOf(value.data, value.dtype),
+    unit: data.unit,
+    dtype: value.dtype - (value.dtype & (dt.ROWVECTOR + dt.COLUMNVECTOR + dt.MATRIX)) +
+      dt.MATRIX
+  }
+  if (args.length === 1) {
+    // One name. A column wins over a row, and a row wins over the corner.
+    const name = args[0].value
+    const j = value.columnNames.indexOf(name)
+    if (j > -1) { return Matrix.submatrix(grid, all, indexOf(j)) }
+    const i = value.rowNames ? value.rowNames.indexOf(name) : -1
+    if (i > -1) { return Matrix.submatrix(grid, indexOf(i), all) }
+    if (value.rowNames && value.corner && name === value.corner) {
+      return Object.freeze({
+        value: Object.freeze(value.rowNames.slice()),
+        unit: null,
+        dtype: dt.STRING + dt.COLUMNVECTOR
+      })
+    }
+    return errorOprnd("LM_KEY", name)
+  }
+  // Two keys: a row, then a column. Either may be a name or a number.
+  const [rowArg, colArg] = args
+  let rowIndex = rowArg
+  if (isName(rowArg)) {
+    const i = value.rowNames ? value.rowNames.indexOf(rowArg.value) : -1
+    if (i < 0) { return errorOprnd("LM_KEY", rowArg.value) }
+    rowIndex = indexOf(i)
+  }
+  let colIndex = colArg
+  if (isName(colArg)) {
+    const j = value.columnNames.indexOf(colArg.value)
+    if (j < 0) { return errorOprnd("LM_KEY", colArg.value) }
+    colIndex = indexOf(j)
+  }
+  return Matrix.submatrix(grid, rowIndex, colIndex)
+}
+
+const accessChain = (oprnd, first, second) => {
+  // Chained access to one element, as in 𝐏.A1.DC or 𝐏["A1-0"]["DC"].
+  // As with a data frame, the two names may come in either order.
+  const value = oprnd.value
+  const isColumn = name => value.columnNames.includes(name)
+  const isRow = name => Boolean(value.rowNames) && value.rowNames.includes(name)
+  if (isColumn(first.value) && isRow(second.value)) {
+    return access(oprnd, [second, first])
+  }
+  if (isRow(first.value)) { return access(oprnd, [first, second]) }
+  if (isColumn(first.value)) { return errorOprnd("LM_KEY", second.value) }
+  return errorOprnd("LM_KEY", first.value)
+}
+
 const testDisplay = value => {
   // The result of a test, as in @test 𝐏_u ≤ ϕ𝐑_n, on a labeled matrix of booleans.
   // Each cell gets a short word, "ok" or "ng", so that a large matrix stays legible
@@ -342,5 +411,7 @@ export const LabeledMatrix = Object.freeze({
   convertToBaseUnits,
   display,
   displayAlt,
-  testDisplay
+  testDisplay,
+  access,
+  accessChain
 })

@@ -273,6 +273,9 @@ const submatrix = (oprnd, index, colIndex) => {
   if (!((index.dtype & dt.RATIONAL) || (index.dtype & dt.RANGE))) {
     return errorOprnd("BAD_INDEX")
   }
+  // A range with a step, as in 𝐌[1:2:5], is too cryptic to be an index.
+  const hasStep = ix => ix && (ix.dtype & dt.RANGE) && !Rnl.areEqual(ix.value[1], Rnl.one)
+  if (hasStep(index) || hasStep(colIndex)) { return errorOprnd("STEP_INDEX") }
   let value = []
   let dtype = oprnd.dtype
 
@@ -281,10 +284,8 @@ const submatrix = (oprnd, index, colIndex) => {
   let start = 0
   let end = 0
   /* eslint-enable no-useless-assignment */
-  let step = 1
   if (index.dtype & dt.RANGE) {
     start = Rnl.toNumber(index.value[0])
-    step = Rnl.toNumber(index.value[1])
     end = index.value[2] === "∞"
       ? oprnd.value.length
       : Rnl.toNumber(index.value[2])
@@ -304,12 +305,8 @@ const submatrix = (oprnd, index, colIndex) => {
       value = oprnd.value[start - 1]
       dtype = oprnd.dtype - (oprnd.dtype & dt.ROWVECTOR) -
         (oprnd.dtype & dt.COLUMNVECTOR)
-    } else if (step === 1) {
-      value = oprnd.value.slice(start - 1, end)
     } else {
-      for (let i = start - 1; i < end; i += step) {
-        value.push(oprnd.value[i])
-      }
+      value = oprnd.value.slice(start - 1, end)
     }
     Object.freeze(value)
     return Object.freeze({ value, unit: oprnd.unit, dtype })
@@ -317,12 +314,10 @@ const submatrix = (oprnd, index, colIndex) => {
 
   // Get the column index
   let colStart = 0
-  let colStep = 1
   let colEnd = 0
   if (colIndex) {
     if (colIndex.dtype & dt.RANGE) {
       colStart = Rnl.toNumber(colIndex.value[0])
-      colStep = Rnl.toNumber(colIndex.value[1])
       colEnd = colIndex.value[2] === "∞"
         ? oprnd.value[0].length
         : Rnl.toNumber(colIndex.value[2])
@@ -344,34 +339,19 @@ const submatrix = (oprnd, index, colIndex) => {
 
   } else if (start === end) {
     // return a row vector
-    if (colStep === 1) {
-      value = oprnd.value[start - 1].slice(colStart - 1, colEnd)
-    } else {
-      for (let j = colStart - 1; j < colEnd; j += colStep) {
-        value.push(oprnd.value[start - 1][j])
-      }
-    }
+    value = oprnd.value[start - 1].slice(colStart - 1, colEnd)
     dtype = dtype - dt.MATRIX + dt.ROWVECTOR
 
   } else if (colStart === colEnd) {
     // return a column vector
-    for (let i = start - 1; i < end; i += step) {
+    for (let i = start - 1; i < end; i++) {
       value.push(oprnd.value[i][colStart - 1])
     }
     dtype = dtype - dt.MATRIX + dt.COLUMNVECTOR
 
-  } else if (colStep === 1) {
-    for (let i = start - 1; i < end; i += step) {
-      value.push([])
-      value[value.length - 1] = oprnd.value[i].slice(colStart - 1, colEnd)
-    }
-
   } else {
-    for (let i = start - 1; i < end; i += step) {
-      value.push([])
-      for (let j = colStart - 1; j < colEnd; j += colStep) {
-        value[value.length - 1].push(oprnd[i][j])
-      }
+    for (let i = start - 1; i < end; i++) {
+      value.push(oprnd.value[i].slice(colStart - 1, colEnd))
     }
   }
   Object.freeze(value)

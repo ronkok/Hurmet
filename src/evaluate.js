@@ -118,7 +118,7 @@ const labeledOps = (() => {
 // of operands. E.g. |𝐀| is a determinant.
 const labeledNotAvailable = new Map([["|", 1], ["‖", 1], ["!", 1], ["‼", 1], ["!!", 1],
   ["%", 1], ["not", 1], ["¬", 1], ["&", 2], ["trace", 1], ["hcat", "reducer"],
-  ["vcat", "reducer"], ["[]", "accessor"]])
+  ["vcat", "reducer"]])
 
 const isMatrixLike = oprnd => oprnd.dtype === dt.LABELEDMATRIX || isMatrix(oprnd)
 const minusOne = [BigInt(-1), BigInt(1)]
@@ -715,6 +715,18 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
               ? DataFrame.range(o1, args, unitAware)
               : cellOprnd(o1, args, unitAware)
             i += 3
+          } else if (o1.dtype === dt.LABELEDMATRIX) {
+            // A chained name, as in 𝐏.A1.DC or 𝐏.A1["DC"], goes straight to one element.
+            const next = tokens[i + 1]
+            const isChained = next && next.slice(0, 1) === '"' && tokens.length - i > 2 &&
+              (tokens[i + 2] === "." || (tokens[i + 2] === "[]" && tokens[i + 3] === "1"))
+            if (isChained) {
+              const o3 = { value: next.slice(1, -1), unit: null, dtype: dt.STRING }
+              property = LabeledMatrix.accessChain(o1, o2, o3)
+              i += tokens[i + 2] === "." ? 2 : 3
+            } else {
+              property = LabeledMatrix.access(o1, [o2])
+            }
           } else {
             property = propertyFromDotAccessor(o1, o2, unitAware)
           }
@@ -755,6 +767,21 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
 
           } else if (o1.dtype & dt.MAP) {
             property = map.range(o1, args, unitAware)
+
+          } else if (o1.dtype === dt.LABELEDMATRIX) {
+            // A chained name, as in 𝐏["A1-0"].DC or 𝐏["A1-0"]["DC"], goes straight to one
+            // element.
+            const next = tokens[i + 1]
+            const isChained = args.length === 1 && args[0].dtype === dt.STRING && next &&
+              next.slice(0, 1) === '"' && tokens.length - i > 2 &&
+              (tokens[i + 2] === "." || (tokens[i + 2] === "[]" && tokens[i + 3] === "1"))
+            if (isChained) {
+              const o3 = { value: next.slice(1, -1), unit: null, dtype: dt.STRING }
+              property = LabeledMatrix.accessChain(o1, args[0], o3)
+              i += tokens[i + 2] === "." ? 2 : 3
+            } else {
+              property = LabeledMatrix.access(o1, args)
+            }
 
           } else if (o1.dtype === dt.STRING) {
             property = textRange(o1.value, args[0])
