@@ -1097,7 +1097,11 @@ Labeled Matrix
     column names. Each later row begins with its row name:
 
     ::: indented
-    ` 𝐏 = (: "Location", "DC", "LC"; "A1-0", 1.2, 3.3; "A2-0", 2.1, 3.2 :) `
+    ```
+    𝐏 = (: "Location", "DC", "LC";
+            "A1-0", 1.2, 3.3;
+            "A2-0", 2.1, 3.2 :)
+    ```
     :::
 
     The result renders as:
@@ -2265,6 +2269,17 @@ test message takes a more informative format:
 :::
 
    $\colorbox{Salmon}{The column at location B2 should work, but $P_u \nleq ϕR_n $}$
+
+A test can compare [labeled matrices](#labeled-matrix), as in `@test 𝐏_u ≤ ϕ𝐑_n`. If
+every element passes, the result is the same one-line ok message. If any element
+fails, the result shows the labeled matrix with “ok” or “ng” in each cell, so you can
+see the row and column of each failure:
+
+::: indented
+$𝐏_u ≤ ϕ𝐑_n,\;\bordermatrix{ & \text{DC} & \text{LC} \cr \text{A1-0} & \text{ok} & \colorbox{Salmon}{\text{ng}} \cr \text{A2-0} & \text{ok} & \text{ok} \cr}$
+:::
+
+The console message lists the failing locations, as in `𝐏_u ≤ ϕ𝐑_n, ng at A1-0 LC`.
 
 A test statement takes this form:
 

@@ -300,6 +300,34 @@ const displayAlt = (value, formatSpec, decimalFormat, suffix = "") => {
   return str + " :)"
 }
 
+const testDisplay = value => {
+  // The result of a test, as in @test 𝐏_u ≤ ϕ𝐑_n, on a labeled matrix of booleans.
+  // Each cell gets a short word, "ok" or "ng", so that a large matrix stays legible
+  // and the engineer can see the location and load case of each failure.
+  // Returns the TeX, the plain-text literal, and a list of the failing locations.
+  const rows = rowsOf(value.data, value.dtype)
+  const label = str => "\\text{" + addTextEscapes(String(str)) + "}"
+  const corner = value.corner ? label(value.corner) + " " : ""
+  let tex = "\\bordermatrix{ " + corner + "& " + value.columnNames.map(label).join(" & ") +
+    " \\cr "
+  let alt = "(: " + quote(value.corner || "") + ", " + value.columnNames.map(quote).join(", ")
+  const failures = []
+  for (let i = 0; i < rows.length; i++) {
+    const rowName = value.rowNames ? value.rowNames[i] : ""
+    tex += (value.rowNames ? label(rowName) : "") + " & "
+    tex += rows[i].map(e => e ? "\\text{ok}" : "\\colorbox{Salmon}{\\text{ng}}").join(" & ")
+    tex += " \\cr "
+    alt += "; " + quote(rowName) + ", " + rows[i].map(e => e ? '"ok"' : '"ng"').join(", ")
+    rows[i].forEach((e, j) => {
+      if (!e) {
+        const row = value.rowNames ? rowName + " " : rows.length > 1 ? `row ${i + 1} ` : ""
+        failures.push(row + value.columnNames[j])
+      }
+    })
+  }
+  return [tex + "}", alt + " :)", failures]
+}
+
 export const LabeledMatrix = Object.freeze({
   fromArgs,
   fromLiteral,
@@ -313,5 +341,6 @@ export const LabeledMatrix = Object.freeze({
   convertFromBaseUnits,
   convertToBaseUnits,
   display,
-  displayAlt
+  displayAlt,
+  testDisplay
 })

@@ -698,6 +698,11 @@ hurmet.calculate(`LC = labeledMatrix((1, 2; 3, 4), ["DC", "LC"], ["A1", "A2"], "
     [`LK * 2 'ft' = @@ kip·ft`, `¿LK ®2/1 applyUnit ft *`, `(: "", "DC", "LC"; "A1", 2.4, 6.6; "A2", 4.2, 6.4 :) kip·ft`],
     [`LK + 1 = @@ kips`, `¿LK ®1/1 +`, `Error. Adding incompatible units. kips`],
     [`LK ≤ 3 'kips' = @@`, `¿LK ®3/1 applyUnit kips ≤`, `(: "", "DC", "LC"; "A1", true, false; "A2", true, false :)`],
+    [`@test LP ≤ 5`, `¿LP ®5/1 ≤`, `LP ≤ 5, ok ✓`],
+    [`@test LP ≤ 3.25`, `¿LP ®325/100 ≤`, `LP ≤ 3.25, (: "", "DC", "LC", "SC"; "A1-0", "ok", "ng", "ng"; "A2-0", "ok", "ok", "ng" :)`],
+    [`@test LN < 3`, `¿LN ®3/1 <`, `LN < 3, (: "", "a", "b"; "", "ok", "ok"; "", "ng", "ng" :)`],
+    [`@@test LK ≤ 3 'kips'`, `¿LK ®3/1 applyUnit kips ≤`, `LK ≤ 3 'kips', (: "", "DC", "LC"; "A1", "ok", "ng"; "A2", "ok", "ng" :)`],
+    [`@@test LK ≤ 20 'kN'`, `¿LK ®20/1 applyUnit kN ≤`, `LK ≤ 20 'kN', ok ✓`],
     [`max(LK) = @@ kips`, `¿LK max 1`, `3.3 kips`],
     [`rebar & radius = @`, `¿rebar ¿radius &`, "``	diameter	area	radius\nunit	in	in²	in\n#3	0.375	0.11	0.375\n#4	0.5	0.2	0.25\n#5	0.625	0.31	0.3125\n#6	0.75	0.44	0.375``"],
     ["2 frameRow = @", `®2/1 ¿frameRow ⌧`, "``#4	#5	area\n0.44	0.62	0.88``"],
@@ -1279,7 +1284,9 @@ const savedResultTests = [
   `lmc = labeledMatrix([1, 2], ["a", "b"], "r", "Loc ""1""") = 〔(: "Loc ""1""", "a", "b"; "r", 1, 2 :)〕`,
   `lml = (: "Loc", "DC", "LC"; "A1-0", 1.5, 2; "A2-0", 3, 12345.6 :) 'kips' = 〔(: "Loc", "DC", "LC"; "A1-0", 1.5, 2; "A2-0", 3, 12345.6 :)〕 kips`,
   `lmA2 = 2 lmA = 〔(: "M", "A", "B"; "a", 2, 4; "b", 6, 8 :)〕`,
-  `lmK2 = 2 lmK = 〔(: "", "A", "B"; "a", 8.896443230521, 17.792886461042; "b", 26.689329691563, 35.585772922084 :)〕 kN`
+  `lmK2 = 2 lmK = 〔(: "", "A", "B"; "a", 8.896443230521, 17.792886461042; "b", 26.689329691563, 35.585772922084 :)〕 kN`,
+  `@test lmA ≤ 2 〔lmA ≤ 2, (: "M", "A", "B"; "a", "ok", "ok"; "b", "ng", "ng" :)〕`,
+  `@test lmA ≤ 4 〔lmA ≤ 4, ok ✓〕`
 ]
 
 const testSavedResults = async() => {
@@ -1337,6 +1344,10 @@ dateFormat: d mmm yyyy
 ¢\`lmK = (: "", "A", "B"; "a", 1, 2; "b", 3, 4 :) kips\`
 
 ¢\`lmK2 = 2 lmK = ?? kN\`
+
+¢\`@test lmA ≤ 2\`
+
+¢\`@test lmA ≤ 4\`
 `
   let output
   try {

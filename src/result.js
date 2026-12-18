@@ -108,6 +108,25 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
         console.log(altResultDisplay)
       }
 
+    } else if (result.dtype === dt.LABELEDMATRIX && (result.value.dtype & dt.BOOLEAN) &&
+      testRegEx.test(stmt.entry) && compRegEx.test(stmt.rpn)) {
+      // A test of a labeled matrix, as in @test 𝐏_u ≤ ϕ𝐑_n.
+      const expression = stmt.entry.replace(testRegEx, "")
+      const [matrixTex, matrixAlt, failures] = LabeledMatrix.testDisplay(result.value)
+      if (failures.length === 0) {
+        // One line for the whole matrix.
+        resultDisplay = parse(expression) + ",\\text{ ok }✓"
+        altResultDisplay = expression + ", ok ✓"
+      } else {
+        // Show which elements failed, with one short word in each cell.
+        const lead = assert ? assert.value.replace(/\.$/, "") + ", but " : ""
+        resultDisplay = (assert ? "\\text{" + addTextEscapes(lead) + "}" : "") +
+          parse(expression) + ",\\;" + matrixTex
+        altResultDisplay = lead + expression + ", " + matrixAlt
+        // eslint-disable-next-line no-console
+        console.log(lead + expression + ", ng at " + failures.join("; "))
+      }
+
     } else if (isMatrix(result)) {
       // A unit-aware numeric result has a plain value, converted to the display unit.
       // A boolean result, e.g. from a comparison, has none.
