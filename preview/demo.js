@@ -1298,8 +1298,9 @@ const errorMessages = Object.freeze({
     NAN_OP:    "Error. Arithmetic operation on a non-numeric value.",
     UNIT_ADD:  "Error. Adding incompatible units.",
     UNIT_COMP: "Error. Comparing incompatible units.",
-    UNIT_APEND:"Error. Apppending incompatible units.",
+    UNIT_APEND:"Error. Appending incompatible units.",
     UNIT_RES:  "Error. Calculated units are not compatible with the desired result unit:",
+    UNIT_NAN:  "Error. Only a numeric result can have a unit.",
     UNIT_MISS: "Error. No units specified for the result.",
     UNIT_IN:   "Error. Incorrect unit for input to function @.",
     UNIT_ARG:  "Error. Unit mis-match between arguments to function @.",
@@ -1339,7 +1340,6 @@ const errorMessages = Object.freeze({
     STR_INDEX: "Error. The index to text may be only a real number or a range.",
     UNIT_NAME: "Error. Unrecognized unit name: @",
     INT_NUM:   "Error. Number display type \"@\" must be an integer.",
-    TWO_MAPS:  "Error. Both operands are maps. Hurmet accepts only one.",
     BAD_FORMAT:"Error. Invalid format @.",
     BAD_PREC:  "Error. Significant digit specification must be between 1 and 15.",
     ZERO_ROOT: "Error. Zeroth root.",
@@ -1348,7 +1348,7 @@ const errorMessages = Object.freeze({
     BIGINDEX:  "Error. Index too large.",
     MIS_ELNUM: "Error. Mis-matched number of elements",
     // eslint-disable-next-line max-len
-    CROSS:     "Error. Cross product can be performed only on three-vectors. Use * if you want element-wise multiplication.",
+    CROSS:     "Error. Cross product can be performed only on three-vectors. Use .* or ∘ if you want element-wise multiplication.",
     QUANT_NUM: "Error. A Quantity must include a numeric magnitude.",
     CURRENCY:  "Error. Currency exchange rates must be defined before using a monetary unit.",
     DF_UNIT:   "Invalid unit \"&\" in data frame.",
@@ -1376,6 +1376,10 @@ const errorMessages = Object.freeze({
     BAD_KEYSTR: "Error. The key in a key:value pair must be a string.",
     BAD_APPEND: "Error. Can not append a @",
     MAP_APPEND: "Error. Can not append. Wrong data type.",
+    MAP_OP:     "Error. A @ can only be multiplied by a unit-less number. " +
+                "For other math, use a labeled matrix.",
+    UNIT_AFTER_DF: "Error. A unit can follow a data frame only if every value in it " +
+                "is a number.",
     BAD_TRANS:  "Error. Only a matrix can be transposed.",
     BAD_ARGS:   "Error. Wrong number of arguments to function @",
     BAD_SUM:    "Error. Second argument to sum function must be 1 or 2.",
@@ -1392,8 +1396,16 @@ const errorMessages = Object.freeze({
     LM_SHAPE:   "Error. A labeled matrix can combine only with a scalar, " +
                 "a matrix of the same size, or a labeled matrix with the same labels.",
     LM_OP:      "Error. @ is not available for a labeled matrix.",
-    LM_MULT:    "Error. Multiply a labeled matrix element-wise, with * or ∘, not @.",
-    LM_TRANSPOSE: "Error. A labeled matrix without row names cannot be transposed."
+    LM_TRANSPOSE: "Error. A labeled matrix without row names cannot be transposed.",
+    LM_CORNER:  "Error. The corner name of a labeledMatrix must be a string.",
+    LM_DATA:    "Error. A labeled matrix literal needs a header row and at least one row " +
+                "and column of data.",
+    LM_LIT_NAME: "Error. Each name in a labeled matrix must be a string.",
+    LM_MIXED:   "Error. All the data elements of a labeled matrix must be of the same " +
+                "type, and none may be a vector or matrix.",
+    RANGE_IN_MAT: "Error. A matrix element cannot be a range.",
+    STEP_INDEX: "Error. A range used as an index cannot have a step. Write it as start:end.",
+    LM_KEY:     "Error. No row or column named “@” in this labeled matrix."
   }
 });
 
@@ -2283,6 +2295,7 @@ const labeledMatrixCopy = (value, data) => {
   // so they can be shared. If profiling ever shows this copy to be slow, consider
   // passing by reference, with the data deep-frozen when it is stored.
   return {
+    corner: value.corner || "",
     rowNames: value.rowNames,
     columnNames: value.columnNames,
     data: clone(data),
@@ -3920,6 +3933,9 @@ const submatrix = (oprnd, index, colIndex) => {
   if (!((index.dtype & dt.RATIONAL) || (index.dtype & dt.RANGE))) {
     return errorOprnd("BAD_INDEX")
   }
+  // A range with a step, as in 𝐌[1:2:5], is too cryptic to be an index.
+  const hasStep = ix => ix && (ix.dtype & dt.RANGE) && !Rnl.areEqual(ix.value[1], Rnl.one);
+  if (hasStep(index) || hasStep(colIndex)) { return errorOprnd("STEP_INDEX") }
   let value = [];
   let dtype = oprnd.dtype;
 
@@ -3928,10 +3944,8 @@ const submatrix = (oprnd, index, colIndex) => {
   let start = 0;
   let end = 0;
   /* eslint-enable no-useless-assignment */
-  let step = 1;
   if (index.dtype & dt.RANGE) {
     start = Rnl.toNumber(index.value[0]);
-    step = Rnl.toNumber(index.value[1]);
     end = index.value[2] === "∞"
       ? oprnd.value.length
       : Rnl.toNumber(index.value[2]);
@@ -3951,12 +3965,8 @@ const submatrix = (oprnd, index, colIndex) => {
       value = oprnd.value[start - 1];
       dtype = oprnd.dtype - (oprnd.dtype & dt.ROWVECTOR) -
         (oprnd.dtype & dt.COLUMNVECTOR);
-    } else if (step === 1) {
-      value = oprnd.value.slice(start - 1, end);
     } else {
-      for (let i = start - 1; i < end; i += step) {
-        value.push(oprnd.value[i]);
-      }
+      value = oprnd.value.slice(start - 1, end);
     }
     Object.freeze(value);
     return Object.freeze({ value, unit: oprnd.unit, dtype })
@@ -3964,12 +3974,10 @@ const submatrix = (oprnd, index, colIndex) => {
 
   // Get the column index
   let colStart = 0;
-  let colStep = 1;
   let colEnd = 0;
   if (colIndex) {
     if (colIndex.dtype & dt.RANGE) {
       colStart = Rnl.toNumber(colIndex.value[0]);
-      colStep = Rnl.toNumber(colIndex.value[1]);
       colEnd = colIndex.value[2] === "∞"
         ? oprnd.value[0].length
         : Rnl.toNumber(colIndex.value[2]);
@@ -3991,34 +3999,19 @@ const submatrix = (oprnd, index, colIndex) => {
 
   } else if (start === end) {
     // return a row vector
-    if (colStep === 1) {
-      value = oprnd.value[start - 1].slice(colStart - 1, colEnd);
-    } else {
-      for (let j = colStart - 1; j < colEnd; j += colStep) {
-        value.push(oprnd.value[start - 1][j]);
-      }
-    }
+    value = oprnd.value[start - 1].slice(colStart - 1, colEnd);
     dtype = dtype - dt.MATRIX + dt.ROWVECTOR;
 
   } else if (colStart === colEnd) {
     // return a column vector
-    for (let i = start - 1; i < end; i += step) {
+    for (let i = start - 1; i < end; i++) {
       value.push(oprnd.value[i][colStart - 1]);
     }
     dtype = dtype - dt.MATRIX + dt.COLUMNVECTOR;
 
-  } else if (colStep === 1) {
-    for (let i = start - 1; i < end; i += step) {
-      value.push([]);
-      value[value.length - 1] = oprnd.value[i].slice(colStart - 1, colEnd);
-    }
-
   } else {
-    for (let i = start - 1; i < end; i += step) {
-      value.push([]);
-      for (let j = colStart - 1; j < colEnd; j += colStep) {
-        value[value.length - 1].push(oprnd[i][j]);
-      }
+    for (let i = start - 1; i < end; i++) {
+      value.push(oprnd.value[i].slice(colStart - 1, colEnd));
     }
   }
   Object.freeze(value);
@@ -4586,7 +4579,7 @@ const dataFrameFromTSV = (str, vars) => {
     }
     return {
       value: { data, headings, columnMap, rowMap, usedRows },
-      unit: (dtype[0] === dt.RATIONAL ? { expos: allZeros } : null),
+      unit: (dtype[iStart] === dt.RATIONAL ? { expos: allZeros } : null),
       dtype: dt.MAP + dtype[iStart]
     }
   } else {
@@ -5438,12 +5431,14 @@ const miscSymbols = Object.freeze({
   "[": ["[", "[", "[", tt.LEFTBRACKET, "]"],
   "{": ["{", "\\{", "{", tt.LEFTBRACKET, "\\}"],
   "{:": ["{:", "{", "{:", tt.LEFTBRACKET, "}"],
+  "(:": ["(:", "\\bordermatrix{ ", "(:", tt.LEFTBRACKET, "}"], // labeled matrix
   "⟨": ["⟨", "⟨", "⟨", tt.LEFTBRACKET, "⟩"],
   ")": [")", ")", ")", tt.RIGHTBRACKET, ""],
   "]": ["]", "]", "]", tt.RIGHTBRACKET, ""],
   "}": ["}", "\\}", "}", tt.RIGHTBRACKET, ""],
   "⟩": ["⟩", "⟩", "⟩", tt.RIGHTBRACKET, ""],
   ":}": [":}", "}", ":}", tt.RIGHTBRACKET, ""],
+  ":)": [":)", "}", ":)", tt.RIGHTBRACKET, ""],
   "|": ["|", "|", "|", tt.LEFTRIGHT, ""],
   "||": ["||", "\\mathbin{||}", "||", tt.BIN, ""],
   "\\|": ["\\|", "‖", "‖", tt.LEFTRIGHT, ""],
@@ -6502,6 +6497,7 @@ const dBINOMIAL = 8;
 const dSUBSCRIPT = 9; //       Parens around a subscript do not get converted into matrices.
 const dDISTRIB = 10; //        A probability distribution defined by a confidence interval.
 const dENVIRONMENT = 11; //   \align{...}, etc. Stand in for LaTeX AMS environments
+const dLABELED = 12; //        (: "corner", "col1", "col2"; "row1", a, b :), a labeled matrix
 
 const parse$1 = (
   str,
@@ -6650,7 +6646,7 @@ const parse$1 = (
             // The parens surround a denominator. Delete them.
             tex = tex.substring(0, op.pos) + tex.substring(op.pos + 1);
             op.closeDelim = "";
-          } else if (delim.isTall) {
+          } else if (delim.delimType === dLABELED) ; else if (delim.isTall) {
             // Make the delims tall.
             if (/^\\left/.test(tex.substring(op.pos)) === false) {
               tex = tex.substring(0, op.pos) + "\\left" + tex.substring(op.pos);
@@ -6952,7 +6948,8 @@ const parse$1 = (
       }
 
       case tt.UNIT: {  //  e.g.  'meters'
-        if (delims.length > 1 && delims[delims.length - 1].delimType === dMATRIX) {
+        if (delims.length > 1 && [dMATRIX, dLABELED]
+          .includes(delims[delims.length - 1].delimType)) {
           token.output = "\\text{Error. Write a unit name outside a matrix, not inside. "
               + "Apply one unit to the entire matrix.}";
         }
@@ -7014,6 +7011,13 @@ const parse$1 = (
         //   range separator, as in 1:n
         popTexTokens(1, okToAppend);
         posOfPrevRun = tex.length;
+        const parentDelim = delims[delims.length - 1];
+        if (isCalc && token.input === ":" && [dPAREN, dMATRIX, dLABELED]
+          .includes(parentDelim.delimType)) {
+          // A range is not a valid matrix element. If this delimiter turns out to hold a
+          // matrix, the closing delimiter will write an error. A lone [start:end] is fine.
+          parentDelim.hasRange = true;
+        }
         if (isCalc && token.input !== "...") {
           rpn += tokenSep;
           popRpnTokens(3);
@@ -7433,6 +7437,16 @@ const parse$1 = (
         } else if (prevToken.ttype === tt.SUB) {
           delim.delimType = dSUBSCRIPT;
           delim.name = "(";
+        } else if (token.input === "(:") {
+          // A labeled matrix literal. The first row holds the corner and the column
+          // names. Each later row begins with its row name. Track the row lengths.
+          delim.delimType = dLABELED;
+          delim.rowItems = 1; //          elements so far in the current row
+          delim.rowLengths = []; //       elements in each completed row
+          delim.hasRange = false;
+          for (let i = delims.length - 1; i > 0; i--) {
+            delims[i].isTall = true;
+          }
         } else if (token.input === "{") {
           // This may change to a CASES.
           delim.delimType = dPAREN;
@@ -7493,6 +7507,16 @@ const parse$1 = (
           && token.input === ",") {
           token.output = " & ";
         }
+        if (delim.delimType === dLABELED) {
+          if (token.input === ";") {
+            delim.rowLengths.push(delim.rowItems);
+            delim.rowItems = 1;
+            token.output = " \\cr ";
+          } else {
+            delim.rowItems += 1;
+            token.output = " & ";
+          }
+        }
 
         if (token.input === "," && delim.delimType === dSUBSCRIPT) {
           tex += ",";
@@ -7539,6 +7563,7 @@ const parse$1 = (
       case tt.RIGHTBRACKET: {
         popTexTokens(0, true, token.output);
         const topDelim = delims.pop();
+        if (topDelim.delimType === dLABELED) { topDelim.rowLengths.push(topDelim.rowItems); }
 
         if (topDelim.delimType === dPAREN && (!topDelim.isControlWordParen)
             && topDelim.close !== token.output) {
@@ -7606,8 +7631,23 @@ const parse$1 = (
               break
 
             case dMATRIX:
-              rpn += firstSep + "matrix" + tokenSep + numRows + tokenSep + numCols;
+              rpn += topDelim.hasRange
+                ? firstSep + "rangeInMatrix"
+                : firstSep + "matrix" + tokenSep + numRows + tokenSep + numCols;
               break
+
+            case dLABELED: {
+              // The flag is "ok" or the name of an error.
+              const lengths = topDelim.rowLengths;
+              const flag = topDelim.hasRange
+                ? "range"
+                : lengths.some(n => n !== lengths[0])
+                ? "ragged"
+                : "ok";
+              rpn += firstSep + "labeledMatrixLiteral" + tokenSep + lengths.length + tokenSep +
+                lengths[0] + tokenSep + flag;
+              break
+            }
 
             case dCASES:
               tokenSep = "\xa0";
@@ -7976,45 +8016,49 @@ function insertOneHurmetVar(hurmetVars, attrs, changedVars, decimalFormat) {
  * In a map, every value is of the same data type and has the same unit-of-measure.
  */
 
-const checkUnitEquality = (u1, u2) => {
-  let x;
-  let y;
-  if (u1.expos && u2.expos) {
-    x = u1.expos;
-    y = u2.expos;
-  } else {
-    x = u1;
-    y = u2;
+const append = (o1, o2, tkn, unitAware) => {
+  // Append a variable onto a map, as a new column. The variable name becomes the column
+  // heading. A scalar can be appended to a map with one row of data. A column vector can
+  // be appended to a map with the same number of rows.
+  if (tkn === "vcat") { return errorOprnd("BAD_CONCAT") }
+  const isLeft = Boolean(o1.dtype & dt.MAP);
+  const oprnd = clone(isLeft ? o1 : o2);
+  const addend = isLeft ? o2 : o1;
+  if ((addend.dtype & dt.MAP) || (addend.dtype & dt.ROWVECTOR) ||
+      (addend.dtype & dt.MATRIX) || addend.dtype >= dt.DATAFRAME) {
+    return errorOprnd("BAD_APPEND", "map, row vector, matrix, or table to a map")
   }
-  if (Array.isArray(x)) {
-    if (Array.isArray(y)) {
-      if (x.length !== y.length) { return false }
-      x.forEach((e, i) => { if (e !== y[i]) { return false } });
-      return true
-    } else {
-      return false
-    }
-  } else {
-    return x === y
-  }
-};
+  if (!addend.name) { return errorOprnd("BAD_APPEND", "value without a variable name") }
 
-const append = (o1, o2, shape1, shape2) => {
-  let map;
-  let scalar;
-  if (o1.dtype & dt.MAP) {
-    if (shape2 !== "scalar") { return errorOprnd("BAD_APPEND", shape2) }
-    map = o1;
-    scalar = o2;
-  } else {
-    if (shape1 !== "scalar") { return errorOprnd("BAD_APPEND", shape1) }
-    map = o2;
-    scalar = o1;
+  // Check the data type and unit.
+  const baseType = dtype => {
+    const type = dtype & ~(dt.MAP | dt.COLUMNVECTOR | dt.QUANTITY);
+    return type === dt.BOOLEANFROMCOMPARISON ? dt.BOOLEAN : type
+  };
+  if (baseType(addend.dtype) !== baseType(oprnd.dtype)) { return errorOprnd("MAP_APPEND") }
+  if (unitAware && (oprnd.dtype & dt.RATIONAL)) {
+    const mapExpos = oprnd.unit && oprnd.unit.expos ? oprnd.unit.expos : null;
+    const addendExpos = addend.unit && addend.unit.expos ? addend.unit.expos : null;
+    if (!mapExpos || !addendExpos || mapExpos.some((e, k) => e !== addendExpos[k])) {
+      return errorOprnd("UNIT_APEND")
+    }
   }
-  if (!(map.dtype & scalar.dtype)) { errorOprnd("MAP_APPEND"); }
-  if (!checkUnitEquality(map.unit, scalar.unit)) { errorOprnd("UNIT_APEND"); }
-  map.value.set(scalar.name, scalar.value);
-  return map
+
+  // Check the number of rows.
+  const data = oprnd.value.data;
+  const numRows = data[0].length;
+  const column = (addend.dtype & dt.COLUMNVECTOR) ? [...addend.value] : [addend.value];
+  if (column.length !== numRows) { return errorOprnd("MIS_ELNUM") }
+
+  // Insert the column. A scalar on the left goes in front of the existing data,
+  // but after any column of row names.
+  const headings = oprnd.value.headings;
+  const pos = isLeft ? headings.length : (oprnd.value.rowMap ? 1 : 0);
+  data.splice(pos, 0, column);
+  headings.splice(pos, 0, addend.name);
+  oprnd.value.columnMap = Object.create(null);
+  headings.forEach((heading, k) => { oprnd.value.columnMap[heading] = k; });
+  return oprnd
 };
 
 const convertFromBaseUnits$1 = (data, gauge, factor) => {
@@ -8227,7 +8271,10 @@ const cellOprnd = (sheet, args, unitAware) => {
  * A labeled matrix is a matrix annotated with column names and, optionally, row names.
  * The labels are for legibility. Operations act on the data alone.
  *
- * Operand: { value: { rowNames, columnNames, data, dtype }, unit, dtype: dt.LABELEDMATRIX }
+ * Operand: { value: { corner, rowNames, columnNames, data, dtype }, unit,
+ *            dtype: dt.LABELEDMATRIX }
+ *   corner:      a string for the top left cell, e.g. "Location". "" if there is none.
+ *                Only a labeled matrix with row names can have a corner.
  *   rowNames:    an array of strings, or null if there are no row names.
  *   columnNames: an array of strings, one per data column. No entry for the corner.
  *   data:        the numbers, stored in the shape that value.dtype implies:
@@ -8236,10 +8283,11 @@ const cellOprnd = (sheet, args, unitAware) => {
  *                e.g. dt.RATIONAL + dt.MATRIX.
  * In a stored cell, data may be { plain, inBaseUnits }, as in a map.
  *
- * Literal, also written as the saved result in a Markdown file:
- *   (: "": "DC", "LC", "SC"; "A1-0": 1.2, 3.3, 4.5; "A2-0": 2.1, 3.2, 3.3 :)
- * Without row names:
- *   (: "DC", "LC", "SC"; 1.2, 3.3, 4.5; 2.1, 3.2, 3.3 :)
+ * Literal, also written as the saved result in a Markdown file. The labels go by position:
+ * the first row holds the corner and the column names; each later row begins with its name.
+ *   (: "Location", "DC", "LC", "SC"; "A1-0", 1.2, 3.3, 4.5; "A2-0", 2.1, 3.2, 3.3 :)
+ * Without a corner or without row names, those names are "":
+ *   (: "", "DC", "LC", "SC"; "", 1.2, 3.3, 4.5; "", 2.1, 3.2, 3.3 :)
  *
  * Labeled-matrix functions always return new value and data objects. They never
  * modify their inputs. Keep it that way. It would permit pass-by-reference later.
@@ -8277,8 +8325,8 @@ const namesFrom = (oprnd, count, description) => {
 };
 
 const fromArgs = args => {
-  // labeledMatrix(matrix, columnNames, optionalRowNames)
-  if (args.length < 2 || args.length > 3) { return errorOprnd("BAD_ARGS", "labeledMatrix") }
+  // labeledMatrix(matrix, columnNames, optionalRowNames, optionalCorner)
+  if (args.length < 2 || args.length > 4) { return errorOprnd("BAD_ARGS", "labeledMatrix") }
   const matrix = args[0];
   if (!isMatrix(matrix)) { return errorOprnd("LM_MATRIX") }
   const [numRows, numCols] = dimensions(matrix.value, matrix.dtype);
@@ -8286,12 +8334,74 @@ const fromArgs = args => {
   const columnNames = namesFrom(args[1], numCols, "column names");
   if (columnNames.dtype === dt.ERROR) { return columnNames }
   let rowNames = null;
-  if (args.length === 3) {
+  if (args.length >= 3) {
     rowNames = namesFrom(args[2], numRows, "row names");
     if (rowNames.dtype === dt.ERROR) { return rowNames }
   }
+  let corner = "";
+  if (args.length === 4) {
+    if (args[3].dtype !== dt.STRING) { return errorOprnd("LM_CORNER") }
+    corner = args[3].value;
+  }
   return Object.freeze({
-    value: { rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
+    value: { corner, rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
+    unit: matrix.unit,
+    dtype: dt.LABELEDMATRIX
+  })
+};
+
+const scalarTypes = dt.RATIONAL + dt.COMPLEX + dt.STRING + dt.BOOLEAN;
+
+const fromLiteral = (stack, numRows, numCols, flag) => {
+  // A literal, (: "corner", "col1", "col2"; "row1", a, b; "row2", c, d :)
+  // The parser has pushed numRows × numCols elements, row by row. The labels go by
+  // position: the first row holds the corner and then the column names, and each later
+  // row begins with its row name. If every row name is "", there are no row names.
+  // The flag is "ok" or names a parse error.
+  if (flag === "range") { return errorOprnd("RANGE_IN_MAT") }
+  if (flag === "ragged") { return errorOprnd("MIS_ELNUM") }
+  if (numRows < 2 || numCols < 2) { return errorOprnd("LM_DATA") }
+  const elements = stack.splice(stack.length - numRows * numCols);
+  const numDataCols = numCols - 1;
+
+  const isString = oprnd => oprnd.dtype === dt.STRING;
+  const header = elements.slice(0, numCols);
+  if (!header.every(isString)) { return errorOprnd("LM_LIT_NAME") }
+  const corner = header[0].value;
+  const columnNames = header.slice(1).map(e => e.value);
+  let rowNames = [];
+  const data = [];
+  for (let i = 1; i < numRows; i++) {
+    const row = elements.slice(i * numCols, (i + 1) * numCols);
+    const name = row.shift();
+    if (!isString(name)) { return errorOprnd("LM_LIT_NAME") }
+    rowNames.push(name.value);
+    data.push(...row);
+  }
+  if (rowNames.every(name => name === "")) { rowNames = null; }
+
+  // As in other matrices, the data elements must all be of one scalar type.
+  // A comparison returns BOOLEANFROMCOMPARISON. As an element, it's a plain BOOLEAN.
+  const typeOf = e => e.dtype === dt.BOOLEANFROMCOMPARISON ? dt.BOOLEAN : e.dtype;
+  const dtype = typeOf(data[0]);
+  if (!data.every(e => typeOf(e) === dtype) || (dtype & ~scalarTypes) !== 0) {
+    return errorOprnd("LM_MIXED")
+  }
+  if (dtype === dt.BOOLEAN) {
+    data.forEach((e, k) => { data[k] = { value: e.value, unit: e.unit, dtype }; });
+  }
+  // A unit goes after the literal, as in (: … :) 'kips', and applies to all the data.
+  const hasUnit = e => e.unit && Array.isArray(e.unit.expos) && e.unit.expos.some(x => x !== 0);
+  if (data.some(hasUnit)) { return errorOprnd("UNIT_IN_MAT") }
+  const numDataRows = numRows - 1;
+  const matrix = numDataRows === 1 && numDataCols === 1
+    // One datum. Hold it as a column vector, since a labeled matrix needs a matrix.
+    ? { value: [data[0].value], unit: data[0].unit, dtype: dtype + dt.COLUMNVECTOR }
+    : Matrix.operandFromTokenStack(data, numDataRows, numDataCols);
+  if (matrix.dtype === dt.ERROR) { return matrix }
+
+  return Object.freeze({
+    value: { corner, rowNames, columnNames, data: matrix.value, dtype: matrix.dtype },
     unit: matrix.unit,
     dtype: dt.LABELEDMATRIX
   })
@@ -8304,6 +8414,7 @@ const isNumeric = oprnd => {
 const withData = (value, data, dtype = value.dtype) => {
   // Return a new value object with the same labels and new data.
   return {
+    corner: value.corner || "",
     rowNames: value.rowNames,
     columnNames: value.columnNames,
     data,
@@ -8340,6 +8451,7 @@ const sameNames = (a, b) => {
 };
 
 const sameLabels = (v1, v2) => {
+  // The corner is a heading, not a label of data, so it need not match.
   return sameNames(v1.rowNames, v2.rowNames) && sameNames(v1.columnNames, v2.columnNames)
 };
 
@@ -8393,14 +8505,15 @@ const rewrap = (oprnd, labels) => {
 };
 
 const transpose = oprnd => {
-  // Swap the row names and column names. A matrix without row names can't be transposed,
-  // because the result would have no column names.
+  // Swap the row names and column names. Keep the corner. A matrix without row names
+  // can't be transposed, because the result would have no column names.
   const value = oprnd.value;
   if (value.rowNames === null) { return errorOprnd("LM_TRANSPOSE") }
   const result = Matrix.transpose(unwrap(oprnd));
   if (result.dtype === dt.ERROR) { return result }
   return Object.freeze({
     value: {
+      corner: value.corner || "",
       rowNames: value.columnNames,
       columnNames: value.rowNames,
       data: result.value,
@@ -8425,7 +8538,9 @@ const display$1 = (value, formatSpec, decimalFormat, suffix = "") => {
   // TeX, rendered by Temml as a \bordermatrix.
   const rows = rowsOf(value.data, value.dtype);
   const label = str => "\\text{" + addTextEscapes(String(str)) + "}";
-  let str = "\\bordermatrix{ & " + value.columnNames.map(label).join(" & ") + " \\cr ";
+  const corner = value.corner ? label(value.corner) + " " : "";
+  let str = "\\bordermatrix{ " + corner + "& " + value.columnNames.map(label).join(" & ") +
+    " \\cr ";
   for (let i = 0; i < rows.length; i++) {
     str += (value.rowNames ? label(value.rowNames[i]) : "") + " & ";
     str += rows[i].map(e => Matrix.elementDisplay(e, value.dtype, formatSpec,
@@ -8438,18 +8553,116 @@ const display$1 = (value, formatSpec, decimalFormat, suffix = "") => {
 const displayAlt$1 = (value, formatSpec, decimalFormat, suffix = "") => {
   // A Hurmet literal, used both for screen-reader text and for the saved Markdown file.
   const rows = rowsOf(value.data, value.dtype);
-  const hasRowNames = Boolean(value.rowNames);
-  let str = "(: " + (hasRowNames ? '"": ' : "") + value.columnNames.map(quote).join(", ");
+  // Every row begins with its name. Without row names, each name is "".
+  let str = "(: " + quote(value.corner || "") + ", " + value.columnNames.map(quote).join(", ");
   for (let i = 0; i < rows.length; i++) {
-    str += "; " + (hasRowNames ? quote(value.rowNames[i]) + ": " : "");
+    str += "; " + quote(value.rowNames ? value.rowNames[i] : "") + ", ";
     str += rows[i].map(e => Matrix.elementDisplay(e, value.dtype, formatSpec,
       decimalFormat, "literal") + suffix).join(", ");
   }
   return str + " :)"
 };
 
+const access = (oprnd, args) => {
+  // Key access, as in 𝐏.DC, 𝐏["A1-0"], 𝐏["A1-0", "DC"], or 𝐏[2, 1].
+  // Names become numeric indices. The plain data then goes to Matrix.submatrix, so the
+  // result is a plain matrix, vector, or scalar, with the unit of the labeled matrix.
+  const value = oprnd.value;
+  const data = unwrap(oprnd);
+  const all = { value: Rnl.zero, unit: null, dtype: dt.RATIONAL };
+  const indexOf = n => ({ value: Rnl.fromNumber(n + 1), unit: null, dtype: dt.RATIONAL });
+  const isName = arg => arg.dtype === dt.STRING;
+  if (!args.some(isName)) {
+    // Numeric indices work as they do on the plain matrix.
+    const colIndex = args.length === 2 ? args[1] : isVector(data) ? null : all;
+    return Matrix.submatrix(data, args[0], colIndex)
+  }
+  // Treat the data as two-dimensional, so that a named row or column of a single-row or
+  // single-column labeled matrix gets the right shape.
+  const grid = {
+    value: rowsOf(value.data, value.dtype),
+    unit: data.unit,
+    dtype: value.dtype - (value.dtype & (dt.ROWVECTOR + dt.COLUMNVECTOR + dt.MATRIX)) +
+      dt.MATRIX
+  };
+  if (args.length === 1) {
+    // One name. A column wins over a row, and a row wins over the corner.
+    const name = args[0].value;
+    const j = value.columnNames.indexOf(name);
+    if (j > -1) { return Matrix.submatrix(grid, all, indexOf(j)) }
+    const i = value.rowNames ? value.rowNames.indexOf(name) : -1;
+    if (i > -1) { return Matrix.submatrix(grid, indexOf(i), all) }
+    if (value.rowNames && value.corner && name === value.corner) {
+      return Object.freeze({
+        value: Object.freeze(value.rowNames.slice()),
+        unit: null,
+        dtype: dt.STRING + dt.COLUMNVECTOR
+      })
+    }
+    return errorOprnd("LM_KEY", name)
+  }
+  // Two keys: a row, then a column. Either may be a name or a number.
+  const [rowArg, colArg] = args;
+  let rowIndex = rowArg;
+  if (isName(rowArg)) {
+    const i = value.rowNames ? value.rowNames.indexOf(rowArg.value) : -1;
+    if (i < 0) { return errorOprnd("LM_KEY", rowArg.value) }
+    rowIndex = indexOf(i);
+  }
+  let colIndex = colArg;
+  if (isName(colArg)) {
+    const j = value.columnNames.indexOf(colArg.value);
+    if (j < 0) { return errorOprnd("LM_KEY", colArg.value) }
+    colIndex = indexOf(j);
+  }
+  return Matrix.submatrix(grid, rowIndex, colIndex)
+};
+
+const accessChain = (oprnd, first, second) => {
+  // Chained access to one element, as in 𝐏.A1.DC or 𝐏["A1-0"]["DC"].
+  // As with a data frame, the two names may come in either order.
+  const value = oprnd.value;
+  const isColumn = name => value.columnNames.includes(name);
+  const isRow = name => Boolean(value.rowNames) && value.rowNames.includes(name);
+  if (isColumn(first.value) && isRow(second.value)) {
+    return access(oprnd, [second, first])
+  }
+  if (isRow(first.value)) { return access(oprnd, [first, second]) }
+  if (isColumn(first.value)) { return errorOprnd("LM_KEY", second.value) }
+  return errorOprnd("LM_KEY", first.value)
+};
+
+const testDisplay = value => {
+  // The result of a test, as in @test 𝐏_u ≤ ϕ𝐑_n, on a labeled matrix of booleans.
+  // Each cell gets a short word, "ok" or "ng", so that a large matrix stays legible
+  // and the engineer can see the location and load case of each failure.
+  // Returns the TeX, the plain-text literal, and a list of the failing locations.
+  const rows = rowsOf(value.data, value.dtype);
+  const label = str => "\\text{" + addTextEscapes(String(str)) + "}";
+  const corner = value.corner ? label(value.corner) + " " : "";
+  let tex = "\\bordermatrix{ " + corner + "& " + value.columnNames.map(label).join(" & ") +
+    " \\cr ";
+  let alt = "(: " + quote(value.corner || "") + ", " + value.columnNames.map(quote).join(", ");
+  const failures = [];
+  for (let i = 0; i < rows.length; i++) {
+    const rowName = value.rowNames ? value.rowNames[i] : "";
+    tex += (value.rowNames ? label(rowName) : "") + " & ";
+    tex += rows[i].map(e => e ? "\\text{ok}" : "\\colorbox{Salmon}{\\text{ng}}").join(" & ");
+    tex += " \\cr ";
+    alt += "; " + quote(rowName) + ", " + rows[i].map(e => e ? '"ok"' : '"ng"').join(", ");
+    rows[i].forEach((e, j) => {
+      if (!e) {
+        const row = value.rowNames ? rowName + " " : rows.length > 1 ? `row ${i + 1} ` : "";
+        failures.push(row + value.columnNames[j]);
+      }
+    });
+  }
+  return [tex + "}", alt + " :)", failures]
+};
+
 const LabeledMatrix = Object.freeze({
   fromArgs,
+  fromLiteral,
   isNumeric,
   withData,
   unwrap,
@@ -8460,7 +8673,10 @@ const LabeledMatrix = Object.freeze({
   convertFromBaseUnits,
   convertToBaseUnits,
   display: display$1,
-  displayAlt: displayAlt$1
+  displayAlt: displayAlt$1,
+  testDisplay,
+  access,
+  accessChain
 });
 
 const display = (tuple, formatSpec = "h3", decimalFormat = "1,000,000.") => {
@@ -9162,6 +9378,26 @@ const linkIndex = marks => {
 // Pattern to find Hurmet calculation results.
 // This will be replaced in the entry with the display selector.
 const resultRegEx = /〔[^〕]*〕/;
+// A display selector at the end of a statement, as compile.js reads one.
+const endingSelectorRegEx = /^(?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,3}|!{1,2})[^=!(?@!{})]*$/;
+
+const entryFromSaved = (entry, prefix) => {
+  // Restore a saved calculation's entry. A saved result 〔…〕 marks where the display
+  // selector belongs. The prefix, as in ¢??`…`, tells which selector that is.
+  if (entry.slice(0, 1) === "@") {
+    // @test. The result is written after the expression. Just drop it.
+    return entry.replace(resultRegEx, "").trim()
+  }
+  // If the statement also ends with a display selector, use that one and disregard
+  // the prefix. E.g., ¢?` y = 2 L = ?? m 〔6〕 ` becomes y = 2 L = ?? m
+  const stripped = entry.replace(/ *〔[^〕]*〕 */, " ").trim();
+  const blanked = stripped.replace(/"[^"]*"/g, '""');
+  const pos = blanked.lastIndexOf("=");
+  if (pos > -1 && endingSelectorRegEx.test(blanked.slice(pos + 1).trim())) {
+    return stripped
+  }
+  return entry.replace(resultRegEx, prefix)
+};
 const drawRegEx$1 = /^draw\(/;
 const sketchRegEx = /^sketch: ?/;
 
@@ -9582,28 +9818,22 @@ rules.set("calculation", {
   isLeaf: true,
   match: anyScopeRegex(/^(?:¢(\?\?|\?|%%|%|@@|@)?(`+)([\s\S]*?[^`])\2(?!`)|¢¢(\?\?|\?|%%|%|@@|@)?\n?((?:\\[\s\S]|[^\\])+?)\n?¢¢)/),
   parse: function(capture, state) {
+    if (state.invalidResults && !(capture[1] || capture[4]) &&
+        resultRegEx.test((capture[3] || capture[5]).replace(/"[^"]*"/g, '""'))) {
+      // A saved result 〔…〕 in a calculation with no display selector prefix.
+      // Hurmet never writes that, so the saved document was edited by hand.
+      state.invalidResults.push(capture[0]);
+    }
     if (capture[3]) {
       let entry = capture[3].trim();
-      if (capture[1]) {
-        if (entry.slice(0, 1) === "@") {
-          entry = entry.replace(resultRegEx, "").trim();
-        } else {
-          entry = entry.replace(resultRegEx, capture[1]);
-        }
-      }
+      if (capture[1]) { entry = entryFromSaved(entry, capture[1]); }
       if (!/^(?:function|draw\()/.test(entry) && entry.indexOf("``") === -1) {
         entry = entry.replace(/\n/g, " ");
       }
       return { attrs: { entry } }
     } else {
       let entry = capture[5].trim();
-      if (capture[4]) {
-        if (entry.slice(0, 1) === "@") {
-          entry = entry.replace(resultRegEx, "").trim();
-        } else {
-          entry = entry.replace(resultRegEx, capture[4]);
-        }
-      }
+      if (capture[4]) { entry = entryFromSaved(entry, capture[4]); }
       return { attrs: { entry, displayMode: true } }
     }
   }
@@ -9867,7 +10097,27 @@ const inlineMd2ast = md => {
   return ast
 };
 
+const invalidResultsMessage = (md, captures) => {
+  // Write an error message that lists each invalid calculation, with its line number.
+  let message = "Error. Hurmet stopped. These calculations contain a saved result 〔…〕 " +
+    "but no display selector prefix, so the document was edited after Hurmet saved it:";
+  let from = 0;
+  for (const capture of captures) {
+    const pos = md.indexOf(capture, from);
+    const lines = capture.trim().split("\n");
+    const calc = lines[0] + (lines.length > 1 ? " …" : "");
+    if (pos > -1) {
+      message += "\n  line " + (md.slice(0, pos).split("\n").length) + ": " + calc;
+      from = pos + capture.length;
+    } else {
+      message += "\n  " + calc;
+    }
+  }
+  return message + "\nFix these calculations, then run Hurmet again."
+};
+
 const md2ast = (md, inHtml = false) => {
+  const originalMd = md;
   // First, check for a metadata preamble
   let metadata = false;
   if (metadataRegEx.test(md)) {
@@ -9883,7 +10133,8 @@ const md2ast = (md, inHtml = false) => {
     defs: {},
     footnotes: [],
     prevCapture: "",
-    inHtml
+    inHtml,
+    invalidResults: []
   };
   const snapshotPathCache = {};
   const defRegEx = /\n *\[([^\]\n]+)\]: *([^\n]*) *(?:\n\{([^\n}]*)\})?(?=\n)/gm;
@@ -9943,6 +10194,9 @@ const md2ast = (md, inHtml = false) => {
 
   // Proceed to parse the document.
   const ast = parse(md, state);
+  if (state.invalidResults.length > 0) {
+    throw new Error(invalidResultsMessage(originalMd, state.invalidResults))
+  }
   if (Array.isArray(ast) && ast.length > 0 && ast[0].type === "null") {
     ast.shift();
   }
@@ -11594,6 +11848,25 @@ const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAware) =>
         console.log(altResultDisplay);
       }
 
+    } else if (result.dtype === dt.LABELEDMATRIX && (result.value.dtype & dt.BOOLEAN) &&
+      testRegEx$1.test(stmt.entry) && compRegEx.test(stmt.rpn)) {
+      // A test of a labeled matrix, as in @test 𝐏_u ≤ ϕ𝐑_n.
+      const expression = stmt.entry.replace(testRegEx$1, "");
+      const [matrixTex, matrixAlt, failures] = LabeledMatrix.testDisplay(result.value);
+      if (failures.length === 0) {
+        // One line for the whole matrix.
+        resultDisplay = parse$1(expression) + ",\\text{ ok }✓";
+        altResultDisplay = expression + ", ok ✓";
+      } else {
+        // Show which elements failed, with one short word in each cell.
+        const lead = assert ? assert.value.replace(/\.$/, "") + ", but " : "";
+        resultDisplay = (assert ? "\\text{" + addTextEscapes(lead) + "}" : "") +
+          parse$1(expression) + ",\\;" + matrixTex;
+        altResultDisplay = lead + expression + ", " + matrixAlt;
+        // eslint-disable-next-line no-console
+        console.log(lead + expression + ", ng at " + failures.join("; "));
+      }
+
     } else if (isMatrix(result)) {
       // A unit-aware numeric result has a plain value, converted to the display unit.
       // A boolean result, e.g. from a comparison, has none.
@@ -12904,10 +13177,33 @@ const compare = (op, x, y, yPrev) => {
 };
 
 // Hurmet math operators are overloaded to handle operands of various shapes.
-// Those shapes being scalars, vectors, matrices, and maps.
+// Those shapes being scalars, vectors, and matrices. Maps and data frames can only be
+// multiplied by a unit-less number.
 // This file implements the overloading.
 
 // Some helper functions
+
+const numSigDigits = str => {
+  // The number of significant digits in a numeric string, e.g. "0.0250" → 3, "600" → 3.
+  const digits = str.replace(/^[-+]/, "").replace(/[eE].*$/, "").replace(".", "");
+  return Math.max(digits.replace(/^0+/, "").length, 1)
+};
+
+const multiplyDataFrame = (df, x) => {
+  // Data frame values are strings. Write each product with at least as many
+  // significant digits as the original value, and never drop an integer digit.
+  df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
+    if (e === "" || isNaN(e)) { return e }
+    const product = Rnl.multiply(x, Rnl.fromString(e));
+    const quotient = product[0] / product[1];
+    const numIntDigits = quotient === BigInt(0)
+      ? 0
+      : String(quotient < BigInt(0) ? -quotient : quotient).length;
+    return Rnl.toStringSignificant(product, Math.max(numSigDigits(e), numIntDigits))
+  }));
+  return df
+};
+
 const dotProduct$1 = (a, b) => {
   return a.map((e, j) => Rnl.multiply(e, b[j])).reduce((m, n) => Rnl.add(m, n))
 };
@@ -12980,71 +13276,6 @@ const unary = {
     factorial(m) { return m.map(row => row.map(e => Rnl.factorial(e))) },
     doubleFactorial(m) { return m.map(row => row.map(e => Rnl.doubleFactorial(e))) },
     not(m)       { return m.map(row => row.map(e => !e)) }
-  },
-
-  map: {
-    abs(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-      ? column.map(e => Rnl.abs(e))
-      : column
-    );
-      return map
-    },
-    negate(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-      ? column.map(e => Rnl.negate(e))
-      : column
-    );
-      return map
-    },
-    exp(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.exp(e))
-        : column
-      );
-      return map
-    },
-    floor(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.floor(e))
-        : column
-      );
-      return map
-    },
-    ceil(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.ceil(e))
-        : column);
-      return map
-    },
-    percent(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.multiply(oneTenth, e))
-        : column
-      );
-      return map
-    },
-    factorial(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.factorial(e))
-        : column
-      );
-      return map
-    },
-    doubleFactorial(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.doubleFactorial(e))
-        : column
-      );
-      return map
-    },
-    not(map) {
-      map.data = map.data.map(column => typeof column[0] === "boolean"
-       ? column.map(e => !e)
-       : column
-      );
-      return map
-    }
   }
 };
 
@@ -13086,8 +13317,7 @@ const dtype = {
     complex(t0, t1, tkn) { return t0 }
   },
   vector: {
-    scalar(t0, t1, tkn) { return t0 },
-    map(t0, t1, tkn)    { return t1 + (t0 & dt.ROWVECTOR) + (t0 & dt.COLUMNVECTOR) }
+    scalar(t0, t1, tkn) { return t0 }
   },
   rowVector: {
     rowVector(t0, t1, tkn) { return tkn === "vcat" ? t0 - dt.ROWVECTOR + dt.MATRIX : t0 },
@@ -13113,18 +13343,13 @@ const dtype = {
     scalar(t0, t1, tkn) { return t0 },
     rowVector(t0, t1, tkn) { return t0 },
     columnVector(t0, t1, tkn) { return tkn === "*" || tkn === "⌧" ? t1 : t0 },
-    matrix(t0, t1, tkn) { return t0 },
-    map(t0, t1, tkn)    { return 0 }
+    matrix(t0, t1, tkn) { return t0 }
   },
   dataFrame: {
     scalar(t0, t1, tkn) { return t0 }
   },
   map: {
-    scalar(t0, t1, tkn) { return t0 },
-    vector(t0, t1, tkn) { return t0 },
-    columnVector(t0, t1, tkn) { return t0 },
-    matrix(t0, t1, tkn) { return 0 },
-    map(t0, t1, tkn)    { return t0 }
+    scalar(t0, t1, tkn) { return t0 }
   }
 };
 
@@ -13198,92 +13423,14 @@ const binary = {
       concat(x, m)   { return errorOprnd("BAD_CONCAT") }
     },
     dataFrame: {
-      multiply(x, df) {
-        df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-          let L = e.length;
-          if (e.indexOf(".")) { L -= 1; }
-          return Rnl.toStringSignificant(Rnl.multiply(x, Rnl.fromString(e)), L)
-        }));
-        return df
-      },
-      divide(x, df) {
-        df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-          let L = e.length;
-          if (e.indexOf(".")) { L -= 1; }
-          return Rnl.toStringSignificant(Rnl.divide(x, Rnl.fromString(e)), L)
-        }));
-        return df
-      }
+      // A data frame can be multiplied by a unit-less number.
+      multiply(x, df) { return multiplyDataFrame(df, x) }
     },
     map: {
-      // Binary operations with a scalar and a map.
-      // Perform element-wise operations.
-      add(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.add(scalar, e))
-          : col
-        );
-        return map
-      },
-      subtract(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.subtract(scalar, e))
-          : col
-        );
-        return map
-      },
+      // A map can be multiplied by a unit-less number. No other math is available.
       multiply(scalar, map) {
         map.data =  map.data.map(col => Rnl.isRational(col[0])
           ? col.map(e => Rnl.multiply(scalar, e))
-          : col
-        );
-        return map
-      },
-      divide(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.divide(scalar, e))
-          : col
-        );
-        return map
-      },
-      power(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.power(scalar, e))
-          : col
-        );
-        return map
-      },
-      modulo(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.mod(scalar, e))
-          : col
-        );
-        return map
-      },
-      rem(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.rem(scalar, e))
-          : col
-        );
-        return map
-      },
-      and(scalar, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => scalar && e)
-          : col
-        );
-        return map
-      },
-      or(scalar, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => scalar || e)
-          : col
-        );
-        return map
-      },
-      xor(scalar, map) {
-        map.data =  map.data.map(col =>  typeof col[0] === "boolean"
-          ? col.map(e => scalar !== e)
           : col
         );
         return map
@@ -13652,79 +13799,6 @@ const binary = {
         return m.map((row, i) => [v[i], ...row])
       },
       unshift(x, y) { return "BAD_CONCAT" }
-    },
-    map: {
-      // Binary operations between a column vector and a map
-      add(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.add(vector[i], e))
-          : col
-        );
-        return map
-      },
-      subtract(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.subtract(vector[i], e))
-          : col
-        );
-        return map
-      },
-      multiply(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.multiply(vector[i], e))
-          : col
-        );
-        return map
-      },
-      divide(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.divide(vector[i], e))
-          : col
-        );
-        return map
-      },
-      power(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.power(vector[i], e))
-          : col
-        );
-        return map
-      },
-      modulo(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.mod(vector[i], e))
-          : col
-        );
-        return map
-      },
-      rem(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.rem(vector[i], e))
-          : col
-        );
-        return map
-      },
-      and(vector, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => vector[i] && e)
-          : col
-        );
-        return map
-      },
-      or(vector, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => vector[i] || e)
-          : col
-        );
-        return map
-      },
-      xor(vector, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => vector[i] !== e)
-          : col
-        );
-        return map
-      }
     }
   },
 
@@ -13853,182 +13927,26 @@ const binary = {
         if (x[0].length !== y[0].length) { return errorOprnd("MIS_ELNUM") }
         return x.concat(y)
       }
-    },
-    map: {
-
     }
   },
 
   dataFrame: {
-    multiply(df, scalar) {
-      df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-        let L = e.length;
-        if (e.indexOf(".")) { L -= 1; }
-        return Rnl.toStringSignificant(Rnl.multiply(scalar, Rnl.fromString(e)), L)
-      }));
-      return df
-    },
-    divide(df, scalar) {
-      df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-        let L = e.length;
-        if (e.indexOf(".")) { L -= 1; }
-        return Rnl.toStringSignificant(Rnl.divide(scalar, Rnl.fromString(e)), L)
-      }));
-      return df
+    scalar: {
+      // A data frame can be multiplied by a unit-less number. No other math is available.
+      multiply(df, x) { return multiplyDataFrame(df, x) }
     }
   },
 
   map: {
     scalar: {
-      // Binary opertions on a map and a scalar
-      add(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.add(e, scalar))
-          : col
-        );
-        return map
-      },
-      subtract(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.subtract(e, scalar))
-          : col
-        );
-        return map
-      },
+      // A map can be multiplied by a unit-less number. No other math is available.
       multiply(map, scalar) {
         map.data =  map.data.map(col => Rnl.isRational(col[0])
           ? col.map(e => Rnl.multiply(e, scalar))
           : col
         );
         return map
-      },
-      divide(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.divide(e, scalar))
-          : col
-        );
-        return map
-      },
-      power(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.power(e, scalar))
-          : col
-        );
-        return map
-      },
-      modulo(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.mod(e, scalar))
-          : col
-        );
-        return map
-      },
-      rem(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.rem(e, scalar))
-          : col
-        );
-        return map
-      },
-      and(map, scalar) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => e && scalar)
-          : col
-        );
-        return map
-      },
-      or(map, scalar) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => e || scalar)
-          : col
-        );
-        return map
-      },
-      xor(map, scalar) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => e !== scalar)
-          : col
-        );
-        return map
       }
-    },
-    columnVector: {
-      add(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.add(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      subtract(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.subtract(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      multiply(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.multiply(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      divide(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.divide(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      power(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.power(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      modulo(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.mod(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      rem(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.rem(e, vector[i]))
-          : col
-        );
-        return map
-      },
-      and(map, vector) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => e && vector[i])
-          : col
-        );
-        return map
-      },
-      or(map, vector) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => e || vector[i])
-          : col
-        );
-        return map
-      },
-      xor(map, vector) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => e !== vector[i])
-          : col
-        );
-        return map
-      }
-    },
-    matrix: {
-
-    },
-    map: {
-
     }
   }
 };
@@ -14036,8 +13954,6 @@ const binary = {
 // Binary relations get their own object, separate from other binary operations.
 // That's because Hurmet allows chained comparisons, as in  a < b < c.
 // So we have to pass yPrev as well as the two current operands.
-
-const strOps = ["∈", "in", "∋", "⊇", "∉", "!in", "∌", "⊈", "⊉"];
 
 const relations = {
   scalar: {
@@ -14064,18 +13980,6 @@ const relations = {
         } else if (Array.isArray(yPrev)) {
           return m.map((row, i) => row.map((e, j) => compare(op, x, e, yPrev[i][j])))
         } else ;
-      }
-    },
-    map: {
-      relate(op, x, map, yPrev) {
-        if (yPrev === undefined) {
-          map.data =  map.data.map((column, j) =>
-            j > 0 || typeof column[0] !== "string" || strOps.includes(op)
-            ? column.map(e => compare(op, x, e, undefined))
-            : column
-          );
-          return map
-        }
       }
     }
   },
@@ -14114,18 +14018,6 @@ const relations = {
       relate(op, x, y, yPrev) {
         if (yPrev === undefined) {
           return x.map((e, i) => compare(op, e, y[i], undefined))
-        }
-      }
-    },
-    map: {
-      relate(op, v, map, yPrev) {
-        if (yPrev === undefined) {
-          map.data =  map.data.map((column, j) =>
-            j > 0 || typeof column[0] !== "string" || strOps.includes(op)
-            ? column.map((e, i) => compare(op, v[i], e, undefined))
-            : column
-          );
-          return map
         }
       }
     }
@@ -14168,15 +14060,6 @@ const isDivByZero = (quotient, shape) => {
       for (let i = 0; i < quotient.length; i++) {
         for (let j = 0; j < quotient[0].length; j++) {
           if (quotient[i][j][1] === BigInt(0)) { return true }
-        }
-      }
-      return false
-    case "map":
-      for (let j = 0; j < quotient.data[0].length; j++) {
-        if (Rnl.isRational(quotient.data[j][0])) {
-          for (let i = 0; i < quotient.data.length; i++) {
-            if (quotient.data[i][j][1] === BigInt(0)) { return true }
-          }
         }
       }
       return false
@@ -17177,7 +17060,7 @@ const binaryShapesOf = (o1, o2) => {
   let shape1 = shapeOf(o1);
   let shape2 = shapeOf(o2);
   let needsMultBreakdown = false;
-  if ((isMatrix(o1) || (o1.dtype & dt.MAP)) && (isMatrix(o2) || (o2.dtype & dt.MAP))) {
+  if (isMatrix(o1) && isMatrix(o2)) {
     // If both operands are matrices, we need to return more information.
     // That enables the various ways to multiply two matrices.
     needsMultBreakdown = true;
@@ -17217,7 +17100,7 @@ const labeledOps = (() => {
 // of operands. E.g. |𝐀| is a determinant.
 const labeledNotAvailable = new Map([["|", 1], ["‖", 1], ["!", 1], ["‼", 1], ["!!", 1],
   ["%", 1], ["not", 1], ["¬", 1], ["&", 2], ["trace", 1], ["hcat", "reducer"],
-  ["vcat", "reducer"], ["[]", "accessor"]]);
+  ["vcat", "reducer"]]);
 
 const isMatrixLike = oprnd => oprnd.dtype === dt.LABELEDMATRIX || isMatrix(oprnd);
 const minusOne = [BigInt(-1), BigInt(1)];
@@ -17228,6 +17111,41 @@ const hasLabeledOperand = (stack, numArgs) => {
     if (stack[k] && stack[k].dtype === dt.LABELEDMATRIX) { return true }
   }
   return false
+};
+
+// Math on a map or a data frame is limited to multiplication by a unit-less number.
+// Concatenation, with & or hcat, is not math, so it is allowed.
+const tableMultTokens = ["×", "·", "*", "∗", "∘", ".*", "⌧"];
+const isTable = oprnd => Boolean(oprnd) &&
+  (oprnd.dtype === dt.DATAFRAME || Boolean(oprnd.dtype & dt.MAP));
+const isUnitless = (oprnd, unitAware) => oprnd.dtype === dt.RATIONAL &&
+  (!unitAware || (Boolean(oprnd.unit) && Boolean(oprnd.unit.expos) &&
+  oprnd.unit.expos.every(e => e === 0)));
+
+const tableMathError = (tkn, tokens, i, stack, unitAware) => {
+  // Return an error operand if tkn is math on a map or a data frame. Otherwise null.
+  const arity = labeledOps.has(tkn)
+    ? labeledOps.get(tkn)
+    : labeledNotAvailable.has(tkn) && !["&", "hcat", "vcat"].includes(tkn)
+    ? labeledNotAvailable.get(tkn)
+    : 0;
+  if (arity === 0) { return null }
+  const numArgs = arity === "reducer" ? Number(tokens[i + 1]) : arity;
+  let table = null;
+  for (let k = Math.max(0, stack.length - numArgs); k < stack.length; k++) {
+    if (isTable(stack[k])) { table = stack[k]; break }
+  }
+  if (!table) { return null }
+  if (tableMultTokens.includes(tkn) && numArgs === 2 && stack.length > 1 &&
+      (table.dtype === dt.DATAFRAME || (table.dtype & dt.RATIONAL))) {
+    const o1 = stack[stack.length - 2];
+    const o2 = stack[stack.length - 1];
+    if ((isTable(o1) && isUnitless(o2, unitAware)) ||
+        (isUnitless(o1, unitAware) && isTable(o2))) {
+      return null
+    }
+  }
+  return errorOprnd("MAP_OP", table.dtype === dt.DATAFRAME ? "data frame" : "map")
 };
 
 const matrixMults = { "×": "cross", "·": "dot", "∘": "circ", ".*": "circ",
@@ -17282,7 +17200,7 @@ const concatenate = (o1, o2, tkn, vars, formats, unitAware) => {
     o3 = DataFrame.append(o1, o2, vars.format.value, unitAware);
     if (o3.dtype === dt.ERROR) { return o3 }
   } else if ((o1.dtype & dt.MAP) || (o2.dtype & dt.MAP)) {
-    o3 = map.append(o1, o2, shape1, shape2);
+    o3 = map.append(o1, o2, tkn, unitAware);
     if (o3.dtype === dt.ERROR) { return o3 }
   } else {
     if (tkn === "vcat" && ((shape1 === "scalar" && (o2.dtype & dt.ROWVECTOR)) ||
@@ -17416,6 +17334,10 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
       stack.push(Object.freeze({ value: str, unit: null, dtype: dt.RICHTEXT }));
 
     } else {
+      // Maps and data frames can only be multiplied by a unit-less number.
+      const tableError = tableMathError(tkn, tokens, i, stack, unitAware);
+      if (tableError) { return tableError }
+
       // Labeled matrices. See labeledMatrix.js.
       // Transpose swaps the labels. (𝐀^T is handled where T is read, above.)
       if (tkn === "transpose" && hasLabeledOperand(stack, 1)) {
@@ -17436,12 +17358,13 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
       // For an element-wise operation, unwrap each labeled operand into a plain matrix.
       // labels is not null if the result is to be wrapped again, after the switch.
       let labels = null;
-      if (((tkn === "*" || tkn === "∗" || tkn === "⌧") && stack.length > 1
-            && isMatrixLike(stack[stack.length - 1]) && isMatrixLike(stack[stack.length - 2]))
+      if (((tkn === "*" || tkn === "∗" || tkn === "⌧" || tkn === "×" || tkn === "·")
+            && stack.length > 1 && isMatrixLike(stack[stack.length - 1])
+            && isMatrixLike(stack[stack.length - 2]))
           || (tkn === "^" && stack.length > 1 && isMinusOne(stack[stack.length - 1])
             && stack[stack.length - 2].dtype === dt.LABELEDMATRIX)) {
-        // A matrix product, as in 𝐊 * 𝐝 or 𝐊 𝐝, or a matrix inverse, 𝐊^(-1).
-        // Such a result is not labeled.
+        // A matrix product, as in 𝐊 * 𝐝 or 𝐊 𝐝, a cross product, 𝐀 × 𝐁, a dot product,
+        // 𝐀 · 𝐁, or a matrix inverse, 𝐊^(-1). Such a result is not labeled.
         for (let k = stack.length - 2; k < stack.length; k++) {
           if (stack[k].dtype === dt.LABELEDMATRIX) {
             stack[k] = LabeledMatrix.unwrap(stack[k]);
@@ -17453,11 +17376,6 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         const numArgs = isReducer ? Number(tokens[i + 1]) : arity;
         labels = LabeledMatrix.prepareOperands(stack, numArgs, !isReducer);
         if (labels && labels.dtype === dt.ERROR) { return labels }
-        // A cross product, 𝐀 × 𝐁, or a dot product, 𝐀 · 𝐁, is not available.
-        if (labels && (tkn === "×" || tkn === "·")
-            && isMatrix(stack[stack.length - 1]) && isMatrix(stack[stack.length - 2])) {
-          return errorOprnd("LM_MULT", tkn)
-        }
       }
 
       switch (tkn) {
@@ -17572,9 +17490,11 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         case "∘":
         case ".*":
         case "⌧": {
+          // A map or data frame is changed in place below, so copy it.
           const oprnd2 = stack.pop();
-          const o2 = oprnd2.dtype === dt.DATAFRAME ? clone(oprnd2) : oprnd2;
-          const o1 = stack.pop();
+          const o2 = isTable(oprnd2) ? clone(oprnd2) : oprnd2;
+          const oprnd1 = stack.pop();
+          const o1 = isTable(oprnd1) ? clone(oprnd1) : oprnd1;
           if ((tkn === "*" || tkn === "∗")
                && o1.dtype === dt.STRING && o1.dtype === dt.STRING) {
             // Julia's string concatenation operator
@@ -17582,24 +17502,24 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             const str2 = stringFromOperand(o2, formats);
             return { value: str1 + str2, unit: null, dtype: dt.STRING }
           }
-          if (!(((o1.dtype & dt.RATIONAL) || (o1.dtype & dt.COMPLEX)) &&
+          if (!(((o1.dtype & dt.RATIONAL) || (o1.dtype & dt.COMPLEX) ||
+            o1.dtype === dt.DATAFRAME) &&
             ((o2.dtype & dt.RATIONAL) || (o2.dtype & dt.COMPLEX) ||
             o2.dtype === dt.DATAFRAME))) {
             return errorOprnd("NAN_OP")
           }
           const product = Object.create(null);
-          let unit = Object.create(null);
-          if (unitAware) {
-            if ((o1.dtype === dt.DATAFRAME && o2.dtype === dt.RATIONAL) ||
-                (o1.dtype === dt.RATIONAL && o2.dtype === dt.DATAFRAME)) {
-              unit = o1.dtype === dt.DATAFRAME ? o1.unit : o2.unit;
-            } else {
-              unit.expos = o1.unit.expos.map((e, j) => e + o2.unit.expos[j]);
-            }
+          const table = isTable(o1) ? o1 : isTable(o2) ? o2 : null;
+          if (table) {
+            // The other operand is a unit-less number. The product keeps the table's units.
+            product.unit = table.unit ? clone(table.unit) : null;
           } else {
-            unit.expos = allZeros;
+            const unit = Object.create(null);
+            unit.expos = unitAware
+              ? o1.unit.expos.map((e, j) => e + o2.unit.expos[j])
+              : allZeros;
+            product.unit = Object.freeze(unit);
           }
-          product.unit = o2.dtype === dt.DATAFRAME ? clone(o2.unit) : Object.freeze(unit);
 
           const [shape1, shape2, needsMultBreakdown] = binaryShapesOf(o1, o2);
           const op = needsMultBreakdown ? matrixMults[tkn] : "multiply";
@@ -17612,7 +17532,7 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
               : tkn === "·"
               ? dt.RATIONAL
               : tkn === "×"
-              ? dt.COLUMNVECTOR
+              ? dt.RATIONAL + dt.COLUMNVECTOR
               : Matrix.multResultType(o1, o2);
 
           product.value = Operators.binary[shape1][shape2][op](o1.value, o2.value);
@@ -17713,7 +17633,7 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         }
 
         case "labeledMatrix": {
-          // labeledMatrix(matrix, columnNames, optionalRowNames)
+          // labeledMatrix(matrix, columnNames, optionalRowNames, optionalCorner)
           const numArgs = Number(tokens[i + 1]);
           i += 1;
           const args = stack.splice(stack.length - numArgs, numArgs);
@@ -17818,6 +17738,18 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
               ? DataFrame.range(o1, args, unitAware)
               : cellOprnd(o1, args, unitAware);
             i += 3;
+          } else if (o1.dtype === dt.LABELEDMATRIX) {
+            // A chained name, as in 𝐏.A1.DC or 𝐏.A1["DC"], goes straight to one element.
+            const next = tokens[i + 1];
+            const isChained = next && next.slice(0, 1) === '"' && tokens.length - i > 2 &&
+              (tokens[i + 2] === "." || (tokens[i + 2] === "[]" && tokens[i + 3] === "1"));
+            if (isChained) {
+              const o3 = { value: next.slice(1, -1), unit: null, dtype: dt.STRING };
+              property = LabeledMatrix.accessChain(o1, o2, o3);
+              i += tokens[i + 2] === "." ? 2 : 3;
+            } else {
+              property = LabeledMatrix.access(o1, [o2]);
+            }
           } else {
             property = propertyFromDotAccessor(o1, o2, unitAware);
           }
@@ -17858,6 +17790,21 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
 
           } else if (o1.dtype & dt.MAP) {
             property = map.range(o1, args, unitAware);
+
+          } else if (o1.dtype === dt.LABELEDMATRIX) {
+            // A chained name, as in 𝐏["A1-0"].DC or 𝐏["A1-0"]["DC"], goes straight to one
+            // element.
+            const next = tokens[i + 1];
+            const isChained = args.length === 1 && args[0].dtype === dt.STRING && next &&
+              next.slice(0, 1) === '"' && tokens.length - i > 2 &&
+              (tokens[i + 2] === "." || (tokens[i + 2] === "[]" && tokens[i + 3] === "1"));
+            if (isChained) {
+              const o3 = { value: next.slice(1, -1), unit: null, dtype: dt.STRING };
+              property = LabeledMatrix.accessChain(o1, args[0], o3);
+              i += tokens[i + 2] === "." ? 2 : 3;
+            } else {
+              property = LabeledMatrix.access(o1, args);
+            }
 
           } else if (o1.dtype === dt.STRING) {
             property = textRange(o1.value, args[0]);
@@ -17977,6 +17924,20 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           stack.push(Object.freeze(abs));
           break
         }
+
+        case "labeledMatrixLiteral": {
+          // (: "corner", "col1", "col2"; "row1", a, b :)
+          const result = LabeledMatrix.fromLiteral(stack, Number(tokens[i + 1]),
+            Number(tokens[i + 2]), tokens[i + 3]);
+          i += 3;
+          if (result.dtype === dt.ERROR) { return result }
+          stack.push(result);
+          break
+        }
+
+        case "rangeInMatrix":
+          // The parser found a range used as a matrix element.
+          return errorOprnd("RANGE_IN_MAT")
 
         case "matrix": {
           // matrix
@@ -18099,20 +18060,11 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           output.unit = tkn === "Char" ? null : Object.freeze(unit);
 
           const shape = (arg.dtype & dt.RATIONAL) ? "scalar" : "complex";
-          let value;
-          if (arg.dtype & dt.MAP) {
-            value = arg.value;
-            value.data = value.data.map(col => Rnl.isRational(col[0])
-              ? col.map(e => Functions.unary[shape][tkn](e))
-              : col
-            );
-          } else {
-            value = isVector(arg)
-              ? arg.value.map(e => Functions.unary[shape][tkn](e))
-              : isMatrix(arg)
-              ? arg.value.map(row => row.map(e => Functions.unary[shape][tkn](e)))
-              : Functions.unary[shape][tkn](arg.value);
-          }
+          const value = isVector(arg)
+            ? arg.value.map(e => Functions.unary[shape][tkn](e))
+            : isMatrix(arg)
+            ? arg.value.map(row => row.map(e => Functions.unary[shape][tkn](e)))
+            : Functions.unary[shape][tkn](arg.value);
           if (value.dtype && value.dtype === dt.ERROR) { return value }
           output.value = Object.freeze(value);
 
@@ -18296,21 +18248,11 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             output.dtype = num.dtype;
           }
           const n = Number(spec.value.slice(1));
-          let value;
-          if (num.dtype & dt.MAP) {
-            value = num.value;
-            value.data = value.data.map(
-              col => Rnl.isRational(col[0])
-                ? col.map(e => Functions.binary[funcName][tkn]([e, n]))
-                : col
-              );
-          } else {
-            value = isVector(num)
-              ? num.value.map(e => Functions.binary[funcName]([e, n]))
-              : isMatrix(num)
-              ? num.value.map(row => row.map(e => Functions.binary[funcName]([e, n])))
-              : Functions.binary[funcName]([num.value, n]);
-          }
+          const value = isVector(num)
+            ? num.value.map(e => Functions.binary[funcName]([e, n]))
+            : isMatrix(num)
+            ? num.value.map(row => row.map(e => Functions.binary[funcName]([e, n])))
+            : Functions.binary[funcName]([num.value, n]);
           if (value.dtype && value.dtype === dt.ERROR) { return value }
           output.value = Object.freeze(value);
           if (num.name) { output.name = num.name; }
@@ -18417,7 +18359,8 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             : (arg.dtype === dt.STRING)
             ? Array.from(value).length
             : (arg.dtype & dt.MAP)
-            ? arg.keys().value.length
+            // The number of data values. A column of row names does not count.
+            ? (value.data.length - (value.rowMap ? 1 : 0)) * value.data[0].length
             : 0;
           const output = Object.create(null);
           output.value = Object.freeze(Rnl.fromNumber(length));
@@ -18651,7 +18594,10 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           // Pop a magnitude off the stack and apply a unit.
           // This happens where a user writes a QUANTITY literal.
           if (!unitAware) { return errorOprnd("UNIT_AWARE", tokens[i + 1]) }
-          const o1 = stack.pop();
+          // A unit after a labeled matrix, as in (: … :) 'kips', applies to its data.
+          const magnitude = stack.pop();
+          const labels = magnitude.dtype === dt.LABELEDMATRIX ? magnitude.value : null;
+          const o1 = labels ? LabeledMatrix.unwrap(magnitude) : magnitude;
           if (!(o1.dtype & dt.RATIONAL)) { return errorOprnd("QUANT_NUM") }
           const unitName = tokens[i + 1];
           i += 1;
@@ -18685,7 +18631,9 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
               output.value = Rnl.multiply(Rnl.add(o1.value, unit.gauge), unit.factor);
             }
           }
-          stack.push(Object.freeze(output));
+          stack.push(labels
+            ? LabeledMatrix.rewrap(Object.freeze(output), labels)
+            : Object.freeze(output));
           break
         }
 
@@ -19199,7 +19147,10 @@ const conditionResult = (stmt, oprnd, unitAware) => {
       : stmt.unit && stmt.unit.expos
       ? stmt.unit.expos
       : allZeros;
-    if (!unitsAreCompatible(result.unit.expos, expos)) {
+    if (!(result.unit && result.unit.expos)) {
+      // A boolean or string result, as in [true, false] = @@ kips, has no unit.
+      result = errorOprnd("UNIT_NAN");
+    } else if (!unitsAreCompatible(result.unit.expos, expos)) {
       const message = stmt.unit && stmt.unit.expos ? "UNIT_RES" : "UNIT_MISS";
       result = errorOprnd(message);
     }
@@ -19469,18 +19420,44 @@ const valueFromLiteral = (str, name, formats) => {
     }
     return literalWithUnit(oprnd, tex, unitStr)
 
+  } else if (/^\(:/.test(str) && str.lastIndexOf(":)") > 1) {
+    // A labeled matrix, (: "corner", "col1", "col2"; "row1", a, b :), with an optional unit
+    const pos = str.lastIndexOf(":)") + 2;
+    const unitStr = str.slice(pos).trim();
+    if (unitStr.length > 0 && !unitRegEx.test(unitStr)) { return [0, null, dt.ERROR, ""] }
+    const [tex, rpn, _] = parse$1(str.slice(0, pos), formats, true);
+    const oprnd = evalRpn(rpn, {}, formats, false, {});
+    if (oprnd.dtype === dt.ERROR) { return [0, null, dt.ERROR, oprnd.value] }
+    const isNumeric = LabeledMatrix.isNumeric(oprnd);
+    if (unitStr.length === 0) {
+      return [oprnd.value, isNumeric ? { expos: allZeros } : null, dt.LABELEDMATRIX, tex]
+    }
+    const [unit, unitDisplay] = unitFromString(unitStr);
+    if (unit.dtype && unit.dtype === dt.ERROR) { return [0, null, dt.ERROR, unit.value] }
+    if (!isNumeric) { return [0, null, dt.ERROR, ""] } // A unit on strings or booleans
+    // Store the data as a calculation does: { plain, inBaseUnits }
+    const value = LabeledMatrix.withData(oprnd.value, {
+      plain: oprnd.value.data,
+      inBaseUnits: LabeledMatrix.convertToBaseUnits(oprnd.value, unit.gauge, unit.factor)
+    });
+    return [value, unit, dt.LABELEDMATRIX + dt.QUANTITY, tex + "\\," + unitDisplay]
+
   } else if (/^``/.test(str)) {
     // A TSV between double back ticks.
     // Read the TSV into a data frame.
     const pos = str.indexOf("``", 2);
     const tsv = tablessTrim(str.slice(2, pos));
     const oprnd = DataFrame.dataFrameFromTSV(tsv);
+    const unitStr = str.slice(pos + 2).trim();
+    if (unitStr.length > 0 && !(oprnd.dtype & dt.MAP && oprnd.dtype & dt.RATIONAL)) {
+      // A unit after the literal requires that every value be a number.
+      return [0, null, dt.ERROR, errorOprnd("UNIT_AFTER_DF").value]
+    }
     if (oprnd.dtype === dt.DATAFRAME) {
       return [oprnd.value, oprnd.unit, dt.DATAFRAME,
         DataFrame.display(oprnd.value, "h3", formats.decimalFormat)]
     } else {
       // It's a Hurmet Map
-      const unitStr = str.slice(pos + 2).trim();
       let unit;
       let unitDisplay = "";
       if (unitStr.length > 0) {
@@ -29440,6 +29417,21 @@ const overset = (baseBody, sup) => {
 
 const bordermatrixParseTree = (matrix, delimiters) => {
   const body = matrix.body;
+
+  // While an author is still typing, the input may be incomplete, e.g.,
+  // `\bordermatrix{}` or `\bordermatrix{ &1&2 \cr 1&A}`. So normalize the
+  // body: a heading row plus at least one matrix row, and every row holds
+  // a label cell and the same number of matrix cells.
+  while (body.length < 2) { body.push([]); }
+  let numCols = 2;
+  for (const row of body) { numCols = Math.max(numCols, row.length); }
+  for (const row of body) {
+    while (row.length < numCols) { row.push(ordGroup([])); }
+  }
+  while (matrix.hLinesBeforeRow.length < body.length + 1) {
+    matrix.hLinesBeforeRow.push([]);
+  }
+
   const topLeft = body[0].shift(); // TeX places this cell left of the headings.
   const hasTopLeft = Boolean(topLeft && topLeft.body && topLeft.body.length > 0);
 

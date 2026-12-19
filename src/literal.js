@@ -9,6 +9,7 @@ import { validateFormatSpec } from "./format"
 import { DataFrame } from "./dataframe"
 import { LabeledMatrix } from "./labeledMatrix"
 import { map } from "./map"
+import { errorOprnd } from "./error"
 import { dateRegEx, dateInSecondsFromIsoString, formatDate } from "./date"
 
 const numberRegEx = new RegExp(Rnl.numberPattern)
@@ -132,12 +133,16 @@ export const valueFromLiteral = (str, name, formats) => {
     const pos = str.indexOf("``", 2)
     const tsv = tablessTrim(str.slice(2, pos))
     const oprnd = DataFrame.dataFrameFromTSV(tsv)
+    const unitStr = str.slice(pos + 2).trim()
+    if (unitStr.length > 0 && !(oprnd.dtype & dt.MAP && oprnd.dtype & dt.RATIONAL)) {
+      // A unit after the literal requires that every value be a number.
+      return [0, null, dt.ERROR, errorOprnd("UNIT_AFTER_DF").value]
+    }
     if (oprnd.dtype === dt.DATAFRAME) {
       return [oprnd.value, oprnd.unit, dt.DATAFRAME,
         DataFrame.display(oprnd.value, "h3", formats.decimalFormat)]
     } else {
       // It's a Hurmet Map
-      const unitStr = str.slice(pos + 2).trim()
       let unit
       let unitDisplay = ""
       if (unitStr.length > 0) {

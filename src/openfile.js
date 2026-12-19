@@ -13,7 +13,15 @@ export const handleContents = (view, schema, str, format) => {
   if (format === "hurmet") {
     doc = JSON.parse(str)
   } else if (format === "markdown") {
-    const ast = hurmet.md2ast(str)
+    let ast
+    try {
+      ast = hurmet.md2ast(str)
+    } catch (err) {
+      // E.g., a saved result 〔…〕 in a calculation without a prefix. Don't open it.
+      // eslint-disable-next-line no-alert
+      alert(err.message)
+      return
+    }
     if (typeof ast === "object" && ast.type && ast.type === "doc") {
       doc = ast
     } else {

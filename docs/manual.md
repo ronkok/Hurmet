@@ -7,7 +7,7 @@
    <link rel="manifest" href="/app.webmanifest">
    <link rel="icon" href="/images/favicon.svg">
    <link rel="stylesheet" href="/docStyles.min.css">
-   <script>globalThis.currencyRates = {"USD":"1.0704","JPY":"173.42","CZK":"24.519","DKK":"7.4758","GBP":"0.83885","HUF":"367.48","PLN":"4.4683","RON":"5.3471","SEK":"11.3685","CHF":"0.9326","ISK":"136.60","NOK":"10.8365","TRY":"54.8929","AUD":"1.6723","BRL":"6.1585","CAD":"1.5461","CNY":"7.1843","HKD":"8.3858","IDR":"19708.26","ILS":"3.6166","INR":"98.5785","KRW":"1446.65","MXN":"21.2630","MYR":"4.4753","NZD":"2.0058","PHP":"68.544","SGD":"1.3944","THB":"36.383","ZAR":"18.9176","EUR":"1.0"}</script>
+   <script>globalThis.currencyRates = {"USD":"1.0704","JPY":"172.87","CZK":"24.500","DKK":"7.4756","GBP":"0.83648","HUF":"365.70","PLN":"4.4383","RON":"5.3497","SEK":"11.2830","CHF":"0.9293","ISK":"136.40","NOK":"10.7000","TRY":"55.0372","AUD":"1.6548","BRL":"6.0752","CAD":"1.5453","CNY":"7.1757","HKD":"8.3868","IDR":"19717.36","ILS":"3.5508","INR":"98.8130","KRW":"1439.74","MXN":"21.3959","MYR":"4.4807","NZD":"1.9989","PHP":"68.660","SGD":"1.3933","THB":"36.608","ZAR":"18.9676","EUR":"1.0"}</script>
 </head>
 
 <body>
@@ -972,7 +972,7 @@ Unit
     | `10 'nautical miles'`  | ¢`10 'nautical miles'`  |
     | `[2.1; 15.3] 'feet'`   | ¢`[2.1; 15.3] 'feet'`   |
 
-    ![number or matrix or map apostrophe unit-name apostrophe](images/unit-railroad.svg)
+    ![number or matrix or data frame apostrophe unit-name apostrophe](images/unit-railroad.svg)
 
     Hurmet treats the number and the unit together as a single _quantity_.
     Quantities are useful in [unit-aware calculations](#unit-aware-calculations)
@@ -1272,40 +1272,22 @@ Data Frame
 
     </div>
 
-    Numeric cata frames can be multiplied by a unit-less scalar.
-    No other math operations are supported for data frames.
-
-    For structural engineers, I’ve put some useful data frames on GitHub. There are
-    links [below](#other-resources).
-
-Map
-
-:   A Hurmet _map_ is unit-less data frame in which every value is the same data
-    type, either boolean, string, or number. Maps can be the numeric part of
-    a quantity.
+    If every value in a data frame is a number with the same unit, you can omit the
+    units row and write the unit after the closing backticks instead:
 
     ¢```w = ``dead	live	snow
     30	70	40`` 'lbf/ft' ```
 
-    You can do arithmetic on maps and run them through functions. The operation
-    will be done on each value in the map. For instance, a beam calculation can
-    break the loads down into dead load, live load, snow load, etc.:
+    A numeric data frame can be multiplied by a unit-less number.
+    No other math operations are supported for data frames. For math on labeled
+    data, use a [labeled matrix](#labeled-matrix).
 
-    ¢` M = 1//8 w L^2  = ` ¢``` ``dead	live	snow
-    0.375	0.875	0.5`` 'k·ft' ```
-    
-    Or, you could do your calculations in matrices and then annotate the matrix
-    by converting it to a map:
-    
-    ¢` P = (10, 21.2, 15; 11, 25, 14) 'kips' `
-    
-    ¢``` P_a = matrix2table(P, ["D", "L", "S"], ["Col A", "Col B"]) = ``#	D	L	S
-    Col A	10	21.1	15
-    Col B	11	25	14`` 'kips' ```
+    For structural engineers, I’ve put some useful data frames on GitHub. There are
+    links [below](#other-resources).
 
 String Interpolation
 
-:   Hurmet can do string interpolation, but only inside a data frame or a map, not
+:   Hurmet can do string interpolation, but only inside a data frame, not
     inside other strings. So data frames can update automatically with values from
     variables defined elsewhere.
 
@@ -1437,8 +1419,8 @@ _j_
 +---------------+----------------------+---------------------------------------------+
 | &             | ¢`s_1 & s_2`         | Concatenate strings or horizontally         |
 |               |                      | concatenate vectors, or append numbers      |
-|               |                      |  onto vectors, or variables into a map,     |
-|               |                      |  or append a column vector to a data frame  |
+|               |                      |  onto vectors, or append a variable or a    |
+|               |                      |  column vector to a data frame              |
 +---------------+----------------------+---------------------------------------------+
 | √             | ¢`√`                 | Square root\                                |
 |               |                      | auto-correct: sqrt                          |
@@ -1668,7 +1650,7 @@ gcd(_m_, _n_)
 hcat(_a_, _b_, …)
 
 : Horizontal concatenation of: strings, or matrices, or elements onto a vector, or a
-  variable onto a map, or a vector onto a data frame. Takes any number of arguments,
+  variable or a vector onto a data frame. Takes any number of arguments,
   concatenated from left to right. So ¢` hcat(𝐚, 𝐛, 𝐜) ` makes a matrix
   of three column vectors.
 
@@ -1728,7 +1710,7 @@ lgamma(_x_)
 
 matrix2table(_matrix_, _columnNames_, _rowNames_)
 
-: Returns a map with the contents of the matrix. _columnNames_ and
+: Returns a data frame with the contents of the matrix. _columnNames_ and
   the optional _rowNames_ must each be a vector of strings.
 
 ¢`min(a,b,c,…),max(a,b,c,…)`
@@ -1911,14 +1893,12 @@ Overloading summary. That is, Hurmet  math operators and functions will work on
 all the data types tablulated below. They also work on a Hurmet quantity that
 takes any of these shapes:
 
-|                           | scalar | vector | matrix | labeled<br>matrix | map | map with<br>vector values |
-|:--------------------------|:------:|:------:|:------:|:-----------------:|:---:|:-------------------------:|
-| scalar                    | ✓      | ✓      | ✓      | ✓                 | ✓   | ✓                         |
-| vector                    | ✓      | ✓      | ✓      | ✓\*               | ✓   |                           |
-| matrix                    | ✓      | ✓      | ✓      | ✓\*               |     |                           |
-| labeled matrix            | ✓      | ✓\*    | ✓\*    | ✓\*               |     |                           |
-| map                       | ✓      | ✓      |        |                   |     |                           |
-| map with<br>vector values | ✓      |        |        |                   |     |                           |
+|                | scalar | vector | matrix | labeled<br>matrix |
+|:---------------|:------:|:------:|:------:|:-----------------:|
+| scalar         | ✓      | ✓      | ✓      | ✓                 |
+| vector         | ✓      | ✓      | ✓      | ✓\*               |
+| matrix         | ✓      | ✓      | ✓      | ✓\*               |
+| labeled matrix | ✓      | ✓\*    | ✓\*    | ✓\*               |
 
 \* Element-wise, and only with an operand of the same size. Two labeled matrices must
 have the same labels. The exception is a matrix product, ¢`𝐀 * 𝐁` or ¢`𝐀 𝐁`, which
@@ -3058,7 +3038,6 @@ Copyright © 2020-2024 Ron Kok. Released under the [MIT License][]
 * [Matrix](#matrix)
 * [Labeled Matrix](#labeled-matrix)
 * [Data Frame](#data-frame)
-* [Map](#map)
 * [Date](#date)
 * [String Interpolation](#string-interpolation)
 

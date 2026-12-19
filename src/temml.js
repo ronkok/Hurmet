@@ -3456,6 +3456,21 @@ const overset = (baseBody, sup) => {
 
 const bordermatrixParseTree = (matrix, delimiters) => {
   const body = matrix.body;
+
+  // While an author is still typing, the input may be incomplete, e.g.,
+  // `\bordermatrix{}` or `\bordermatrix{ &1&2 \cr 1&A}`. So normalize the
+  // body: a heading row plus at least one matrix row, and every row holds
+  // a label cell and the same number of matrix cells.
+  while (body.length < 2) { body.push([]); }
+  let numCols = 2;
+  for (const row of body) { numCols = Math.max(numCols, row.length); }
+  for (const row of body) {
+    while (row.length < numCols) { row.push(ordGroup([])); }
+  }
+  while (matrix.hLinesBeforeRow.length < body.length + 1) {
+    matrix.hLinesBeforeRow.push([]);
+  }
+
   const topLeft = body[0].shift(); // TeX places this cell left of the headings.
   const hasTopLeft = Boolean(topLeft && topLeft.body && topLeft.body.length > 0);
 

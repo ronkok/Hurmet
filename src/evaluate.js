@@ -78,7 +78,7 @@ const binaryShapesOf = (o1, o2) => {
   let shape1 = shapeOf(o1)
   let shape2 = shapeOf(o2)
   let needsMultBreakdown = false
-  if ((isMatrix(o1) || (o1.dtype & dt.MAP)) && (isMatrix(o2) || (o2.dtype & dt.MAP))) {
+  if (isMatrix(o1) && isMatrix(o2)) {
     // If both operands are matrices, we need to return more information.
     // That enables the various ways to multiply two matrices.
     needsMultBreakdown = true
@@ -129,6 +129,41 @@ const hasLabeledOperand = (stack, numArgs) => {
     if (stack[k] && stack[k].dtype === dt.LABELEDMATRIX) { return true }
   }
   return false
+}
+
+// Math on a map or a data frame is limited to multiplication by a unit-less number.
+// Concatenation, with & or hcat, is not math, so it is allowed.
+const tableMultTokens = ["×", "·", "*", "∗", "∘", ".*", "⌧"]
+const isTable = oprnd => Boolean(oprnd) &&
+  (oprnd.dtype === dt.DATAFRAME || Boolean(oprnd.dtype & dt.MAP))
+const isUnitless = (oprnd, unitAware) => oprnd.dtype === dt.RATIONAL &&
+  (!unitAware || (Boolean(oprnd.unit) && Boolean(oprnd.unit.expos) &&
+  oprnd.unit.expos.every(e => e === 0)))
+
+const tableMathError = (tkn, tokens, i, stack, unitAware) => {
+  // Return an error operand if tkn is math on a map or a data frame. Otherwise null.
+  const arity = labeledOps.has(tkn)
+    ? labeledOps.get(tkn)
+    : labeledNotAvailable.has(tkn) && !["&", "hcat", "vcat"].includes(tkn)
+    ? labeledNotAvailable.get(tkn)
+    : 0
+  if (arity === 0) { return null }
+  const numArgs = arity === "reducer" ? Number(tokens[i + 1]) : arity
+  let table = null
+  for (let k = Math.max(0, stack.length - numArgs); k < stack.length; k++) {
+    if (isTable(stack[k])) { table = stack[k]; break }
+  }
+  if (!table) { return null }
+  if (tableMultTokens.includes(tkn) && numArgs === 2 && stack.length > 1 &&
+      (table.dtype === dt.DATAFRAME || (table.dtype & dt.RATIONAL))) {
+    const o1 = stack[stack.length - 2]
+    const o2 = stack[stack.length - 1]
+    if ((isTable(o1) && isUnitless(o2, unitAware)) ||
+        (isUnitless(o1, unitAware) && isTable(o2))) {
+      return null
+    }
+  }
+  return errorOprnd("MAP_OP", table.dtype === dt.DATAFRAME ? "data frame" : "map")
 }
 
 const matrixMults = { "×": "cross", "·": "dot", "∘": "circ", ".*": "circ",
@@ -183,7 +218,7 @@ const concatenate = (o1, o2, tkn, vars, formats, unitAware) => {
     o3 = DataFrame.append(o1, o2, vars.format.value, unitAware)
     if (o3.dtype === dt.ERROR) { return o3 }
   } else if ((o1.dtype & dt.MAP) || (o2.dtype & dt.MAP)) {
-    o3 = map.append(o1, o2, shape1, shape2)
+    o3 = map.append(o1, o2, tkn, unitAware)
     if (o3.dtype === dt.ERROR) { return o3 }
   } else {
     if (tkn === "vcat" && ((shape1 === "scalar" && (o2.dtype & dt.ROWVECTOR)) ||
@@ -317,6 +352,10 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
       stack.push(Object.freeze({ value: str, unit: null, dtype: dt.RICHTEXT }))
 
     } else {
+      // Maps and data frames can only be multiplied by a unit-less number.
+      const tableError = tableMathError(tkn, tokens, i, stack, unitAware)
+      if (tableError) { return tableError }
+
       // Labeled matrices. See labeledMatrix.js.
       // Transpose swaps the labels. (𝐀^T is handled where T is read, above.)
       if (tkn === "transpose" && hasLabeledOperand(stack, 1)) {
@@ -469,9 +508,11 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
         case "∘":
         case ".*":
         case "⌧": {
+          // A map or data frame is changed in place below, so copy it.
           const oprnd2 = stack.pop()
-          const o2 = oprnd2.dtype === dt.DATAFRAME ? clone(oprnd2) : oprnd2
-          const o1 = stack.pop()
+          const o2 = isTable(oprnd2) ? clone(oprnd2) : oprnd2
+          const oprnd1 = stack.pop()
+          const o1 = isTable(oprnd1) ? clone(oprnd1) : oprnd1
           if ((tkn === "*" || tkn === "∗")
                && o1.dtype === dt.STRING && o1.dtype === dt.STRING) {
             // Julia's string concatenation operator
@@ -479,24 +520,24 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             const str2 = stringFromOperand(o2, formats)
             return { value: str1 + str2, unit: null, dtype: dt.STRING }
           }
-          if (!(((o1.dtype & dt.RATIONAL) || (o1.dtype & dt.COMPLEX)) &&
+          if (!(((o1.dtype & dt.RATIONAL) || (o1.dtype & dt.COMPLEX) ||
+            o1.dtype === dt.DATAFRAME) &&
             ((o2.dtype & dt.RATIONAL) || (o2.dtype & dt.COMPLEX) ||
             o2.dtype === dt.DATAFRAME))) {
             return errorOprnd("NAN_OP")
           }
           const product = Object.create(null)
-          let unit = Object.create(null)
-          if (unitAware) {
-            if ((o1.dtype === dt.DATAFRAME && o2.dtype === dt.RATIONAL) ||
-                (o1.dtype === dt.RATIONAL && o2.dtype === dt.DATAFRAME)) {
-              unit = o1.dtype === dt.DATAFRAME ? o1.unit : o2.unit
-            } else {
-              unit.expos = o1.unit.expos.map((e, j) => e + o2.unit.expos[j])
-            }
+          const table = isTable(o1) ? o1 : isTable(o2) ? o2 : null
+          if (table) {
+            // The other operand is a unit-less number. The product keeps the table's units.
+            product.unit = table.unit ? clone(table.unit) : null
           } else {
-            unit.expos = allZeros
+            const unit = Object.create(null)
+            unit.expos = unitAware
+              ? o1.unit.expos.map((e, j) => e + o2.unit.expos[j])
+              : allZeros
+            product.unit = Object.freeze(unit)
           }
-          product.unit = o2.dtype === dt.DATAFRAME ? clone(o2.unit) : Object.freeze(unit)
 
           const [shape1, shape2, needsMultBreakdown] = binaryShapesOf(o1, o2)
           const op = needsMultBreakdown ? matrixMults[tkn] : "multiply"
@@ -1037,20 +1078,11 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           output.unit = tkn === "Char" ? null : Object.freeze(unit)
 
           const shape = (arg.dtype & dt.RATIONAL) ? "scalar" : "complex"
-          let value
-          if (arg.dtype & dt.MAP) {
-            value = arg.value
-            value.data = value.data.map(col => Rnl.isRational(col[0])
-              ? col.map(e => Functions.unary[shape][tkn](e))
-              : col
-            )
-          } else {
-            value = isVector(arg)
-              ? arg.value.map(e => Functions.unary[shape][tkn](e))
-              : isMatrix(arg)
-              ? arg.value.map(row => row.map(e => Functions.unary[shape][tkn](e)))
-              : Functions.unary[shape][tkn](arg.value)
-          }
+          const value = isVector(arg)
+            ? arg.value.map(e => Functions.unary[shape][tkn](e))
+            : isMatrix(arg)
+            ? arg.value.map(row => row.map(e => Functions.unary[shape][tkn](e)))
+            : Functions.unary[shape][tkn](arg.value)
           if (value.dtype && value.dtype === dt.ERROR) { return value }
           output.value = Object.freeze(value)
 
@@ -1234,21 +1266,11 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             output.dtype = num.dtype
           }
           const n = Number(spec.value.slice(1))
-          let value
-          if (num.dtype & dt.MAP) {
-            value = num.value
-            value.data = value.data.map(
-              col => Rnl.isRational(col[0])
-                ? col.map(e => Functions.binary[funcName][tkn]([e, n]))
-                : col
-              )
-          } else {
-            value = isVector(num)
-              ? num.value.map(e => Functions.binary[funcName]([e, n]))
-              : isMatrix(num)
-              ? num.value.map(row => row.map(e => Functions.binary[funcName]([e, n])))
-              : Functions.binary[funcName]([num.value, n])
-          }
+          const value = isVector(num)
+            ? num.value.map(e => Functions.binary[funcName]([e, n]))
+            : isMatrix(num)
+            ? num.value.map(row => row.map(e => Functions.binary[funcName]([e, n])))
+            : Functions.binary[funcName]([num.value, n])
           if (value.dtype && value.dtype === dt.ERROR) { return value }
           output.value = Object.freeze(value)
           if (num.name) { output.name = num.name }
@@ -1355,7 +1377,8 @@ export const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             : (arg.dtype === dt.STRING)
             ? Array.from(value).length
             : (arg.dtype & dt.MAP)
-            ? arg.keys().value.length
+            // The number of data values. A column of row names does not count.
+            ? (value.data.length - (value.rowMap ? 1 : 0)) * value.data[0].length
             : 0
           const output = Object.create(null)
           output.value = Object.freeze(Rnl.fromNumber(length))
@@ -2148,7 +2171,10 @@ const conditionResult = (stmt, oprnd, unitAware) => {
       : stmt.unit && stmt.unit.expos
       ? stmt.unit.expos
       : allZeros
-    if (!unitsAreCompatible(result.unit.expos, expos)) {
+    if (!(result.unit && result.unit.expos)) {
+      // A boolean or string result, as in [true, false] = @@ kips, has no unit.
+      result = errorOprnd("UNIT_NAN")
+    } else if (!unitsAreCompatible(result.unit.expos, expos)) {
       const message = stmt.unit && stmt.unit.expos ? "UNIT_RES" : "UNIT_MISS"
       result = errorOprnd(message)
     }

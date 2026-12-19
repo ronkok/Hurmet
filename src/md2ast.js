@@ -592,6 +592,26 @@ const linkIndex = marks => {
 // Pattern to find Hurmet calculation results.
 // This will be replaced in the entry with the display selector.
 const resultRegEx = /〔[^〕]*〕/
+// A display selector at the end of a statement, as compile.js reads one.
+const endingSelectorRegEx = /^(?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,3}|!{1,2})[^=!(?@!{})]*$/
+
+const entryFromSaved = (entry, prefix) => {
+  // Restore a saved calculation's entry. A saved result 〔…〕 marks where the display
+  // selector belongs. The prefix, as in ¢??`…`, tells which selector that is.
+  if (entry.slice(0, 1) === "@") {
+    // @test. The result is written after the expression. Just drop it.
+    return entry.replace(resultRegEx, "").trim()
+  }
+  // If the statement also ends with a display selector, use that one and disregard
+  // the prefix. E.g., ¢?` y = 2 L = ?? m 〔6〕 ` becomes y = 2 L = ?? m
+  const stripped = entry.replace(/ *〔[^〕]*〕 */, " ").trim()
+  const blanked = stripped.replace(/"[^"]*"/g, '""')
+  const pos = blanked.lastIndexOf("=")
+  if (pos > -1 && endingSelectorRegEx.test(blanked.slice(pos + 1).trim())) {
+    return stripped
+  }
+  return entry.replace(resultRegEx, prefix)
+}
 const drawRegEx = /^draw\(/
 const sketchRegEx = /^sketch: ?/
 
@@ -1012,28 +1032,22 @@ rules.set("calculation", {
   isLeaf: true,
   match: anyScopeRegex(/^(?:¢(\?\?|\?|%%|%|@@|@)?(`+)([\s\S]*?[^`])\2(?!`)|¢¢(\?\?|\?|%%|%|@@|@)?\n?((?:\\[\s\S]|[^\\])+?)\n?¢¢)/),
   parse: function(capture, state) {
+    if (state.invalidResults && !(capture[1] || capture[4]) &&
+        resultRegEx.test((capture[3] || capture[5]).replace(/"[^"]*"/g, '""'))) {
+      // A saved result 〔…〕 in a calculation with no display selector prefix.
+      // Hurmet never writes that, so the saved document was edited by hand.
+      state.invalidResults.push(capture[0])
+    }
     if (capture[3]) {
       let entry = capture[3].trim()
-      if (capture[1]) {
-        if (entry.slice(0, 1) === "@") {
-          entry = entry.replace(resultRegEx, "").trim()
-        } else {
-          entry = entry.replace(resultRegEx, capture[1])
-        }
-      }
+      if (capture[1]) { entry = entryFromSaved(entry, capture[1]) }
       if (!/^(?:function|draw\()/.test(entry) && entry.indexOf("``") === -1) {
         entry = entry.replace(/\n/g, " ")
       }
       return { attrs: { entry } }
     } else {
       let entry = capture[5].trim()
-      if (capture[4]) {
-        if (entry.slice(0, 1) === "@") {
-          entry = entry.replace(resultRegEx, "").trim()
-        } else {
-          entry = entry.replace(resultRegEx, capture[4])
-        }
-      }
+      if (capture[4]) { entry = entryFromSaved(entry, capture[4]) }
       return { attrs: { entry, displayMode: true } }
     }
   }
@@ -1297,7 +1311,27 @@ export const inlineMd2ast = md => {
   return ast
 }
 
+const invalidResultsMessage = (md, captures) => {
+  // Write an error message that lists each invalid calculation, with its line number.
+  let message = "Error. Hurmet stopped. These calculations contain a saved result 〔…〕 " +
+    "but no display selector prefix, so the document was edited after Hurmet saved it:"
+  let from = 0
+  for (const capture of captures) {
+    const pos = md.indexOf(capture, from)
+    const lines = capture.trim().split("\n")
+    const calc = lines[0] + (lines.length > 1 ? " …" : "")
+    if (pos > -1) {
+      message += "\n  line " + (md.slice(0, pos).split("\n").length) + ": " + calc
+      from = pos + capture.length
+    } else {
+      message += "\n  " + calc
+    }
+  }
+  return message + "\nFix these calculations, then run Hurmet again."
+}
+
 export const md2ast = (md, inHtml = false) => {
+  const originalMd = md
   // First, check for a metadata preamble
   let metadata = false
   if (metadataRegEx.test(md)) {
@@ -1313,7 +1347,8 @@ export const md2ast = (md, inHtml = false) => {
     defs: {},
     footnotes: [],
     prevCapture: "",
-    inHtml
+    inHtml,
+    invalidResults: []
   }
   const snapshotPathCache = {}
   const defRegEx = /\n *\[([^\]\n]+)\]: *([^\n]*) *(?:\n\{([^\n}]*)\})?(?=\n)/gm
@@ -1373,6 +1408,9 @@ export const md2ast = (md, inHtml = false) => {
 
   // Proceed to parse the document.
   const ast = parse(md, state)
+  if (state.invalidResults.length > 0) {
+    throw new Error(invalidResultsMessage(originalMd, state.invalidResults))
+  }
   if (Array.isArray(ast) && ast.length > 0 && ast[0].type === "null") {
     ast.shift()
   }

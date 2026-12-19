@@ -1,5 +1,5 @@
 ﻿// Prosemirror core modules
-import { DOMParser } from "prosemirror-model"
+import { DOMParser, Slice } from "prosemirror-model"
 import * as state from "prosemirror-state"
 import * as view from "prosemirror-view"
 import { history } from "prosemirror-history"
@@ -44,7 +44,15 @@ function pmSetup(options) {
     } }),
     new state.Plugin({ props: { clipboardTextParser(text, _, plain) {
       if (plain) { return text }
-      const ast = hurmet.md2ast(text, false)
+      let ast
+      try {
+        ast = hurmet.md2ast(text, false)
+      } catch (err) {
+        // E.g., a saved result 〔…〕 in a calculation without a prefix. Paste nothing.
+        // eslint-disable-next-line no-alert
+        alert(err.message)
+        return Slice.empty
+      }
       return schema.nodeFromJSON({ type: "fragment", content: ast })
     } } })
   ]
@@ -163,16 +171,25 @@ if (hash && hash.length > 1) {
     })
   } else {
     const md = decodeURIComponent(hash)
-    const ast = hurmet.md2ast(md)
-    const fragment = { type: "fragment", content: ast }
-    window.view.dispatch(
-      window.view.state.tr.replaceWith(
-        0,
-        window.view.state.doc.content.size,
-        schema.nodeFromJSON(fragment)
+    let ast = null
+    try {
+      ast = hurmet.md2ast(md)
+    } catch (err) {
+      // E.g., a saved result 〔…〕 in a calculation without a prefix. Don't open it.
+      // eslint-disable-next-line no-alert
+      alert(err.message)
+    }
+    if (ast) {
+      const fragment = { type: "fragment", content: ast }
+      window.view.dispatch(
+        window.view.state.tr.replaceWith(
+          0,
+          window.view.state.doc.content.size,
+          schema.nodeFromJSON(fragment)
+        )
       )
-    )
-    hurmet.updateCalculations(window.view, true)
+      hurmet.updateCalculations(window.view, true)
+    }
   }
 }
 tidyUp()

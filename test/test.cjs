@@ -310,6 +310,11 @@ for (const [input, spec, fmt, expectedOutput] of plainFormatterTests) {
     ["barArea = ``\\#4	#5	area\n 0.22	0.31	0.44`` 'in2'", "barArea = @", ""],
     ["unitLessBarArea = ``\\#4	#5	area\n 0.22	0.31	0.44``", "unitLessBarArea = @", ""],
     ["rebar = ``#name	diameter	area\nunit	in	in²\n#3	0.375	0.11\n#4	0.5	0.2\n#5	0.625	0.31\n#6	0.75	0.44``", "rebar = @", ""],
+    ["extraArea = 0.6 'in2'", "extraArea = @@ in2", "0.6 in2"],
+    ["wf = ``#name\tA\tw\n\tin²\tlbf/ft\nW8X31\t9.13\t31\nW8X18\t5.26\t18``", "wf = @", ""],
+    ["lmap = ``#name\tA\tB\na\t1\t2\nb\t3\t4`` kips", "lmap = @@ kips", "``\tA\tB\na\t1\t2\nb\t3\t4`` kips"],
+    ["loadVec = [5; 6] 'kips'", "loadVec = @@ kips", "[5; 6] kips"],
+    ["mixedUnit = ``#name\tA\tB\na\tfoo\t2`` kips", "mixedUnit = @", "Error. Variable $mixedUnit$ not found."],
     ["wideFlanges = ``#name	weight	area	d	bf	tw	tf	Ix	Sx	rx	Iy	Sy	ry\nunit	lbf/ft	in^2	in	in	in	in	in^4	in^3	in	in^4	in^3	in\nW10X49	49	14.4	10	10	0.34	0.56	272	54.6	4.35	93.4	18.7	2.54\nW8X31	31	9.13	8	8	0.285	0.435	110	27.5	3.47	37.1	9.27	2.02\nW8X18	18	5.26	8.14	5.25	0.23	0.33	61.9	15.2	3.43	7.97	3.04	1.23``", "wideFlanges = @", ""],
     ["aDate = '2025-01-20'", "aDate = @", "2025-01-20"],
     ["x_2= 4", "x₂ = @", "4"],
@@ -755,7 +760,44 @@ hurmet.calculate(`VS = [1; 2; 3; 4; 5] = !`, vars)
     [`max(LK) = @@ kips`, `¿LK max 1`, `3.3 kips`],
     [`rebar & radius = @`, `¿rebar ¿radius &`, "``	diameter	area	radius\nunit	in	in²	in\n#3	0.375	0.11	0.375\n#4	0.5	0.2	0.25\n#5	0.625	0.31	0.3125\n#6	0.75	0.44	0.375``"],
     ["2 frameRow = @", `®2/1 ¿frameRow ⌧`, "``#4	#5	area\n0.44	0.62	0.88``"],
-    ["frameRow + [1; 2; 3] = @", `¿frameRow ®1/1 ®2/1 ®3/1 matrix 3 1 +`, "``#4	#5	area\n1.22	1.31	1.44``"],
+    // Maps and data frames can only be multiplied by a unit-less number.
+    ["frameRow + [1; 2; 3] = @", "¿frameRow ®1/1 ®2/1 ®3/1 matrix 3 1 +", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["frameRow * 2 = @", "¿frameRow ®2/1 *", "``#4\t#5\tarea\n0.44\t0.62\t0.88``"],
+    ["frameRow / 2 = @", "¿frameRow ®2/1 /", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["-frameRow = @", "¿frameRow ~", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["abs(frameRow) = @", "¿frameRow abs", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["round(frameRow, 1) = @", "¿frameRow ®1/1 roundn", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["frameRow ≤ 1 = @", "¿frameRow ®1/1 ≤", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["sum(frameRow) = @", "¿frameRow sum 1", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["frameRow^2 = @", "¿frameRow ®2/1 ^", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["frameRow * [1; 2; 3] = @", "¿frameRow ®1/1 ®2/1 ®3/1 matrix 3 1 *", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["2 'kips' frameRow = @@", "®2/1 applyUnit kips ¿frameRow ⌧", "Error. A map can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["2 barArea = @@ in2", "®2/1 ¿barArea ⌧", "``#4\t#5\tarea\n0.44\t0.62\t0.88`` in2"],
+    ["barArea * 2 = @@ in2", "¿barArea ®2/1 *", "``#4\t#5\tarea\n0.44\t0.62\t0.88`` in2"],
+    ["barArea & extraArea = @@ in2", "¿barArea ¿extraArea &", "``#4\t#5\tarea\textraArea\n0.22\t0.31\t0.44\t0.6`` in2"],
+    ["extraArea & barArea = @@ in2", "¿extraArea ¿barArea &", "``extraArea\t#4\t#5\tarea\n0.6\t0.22\t0.31\t0.44`` in2"],
+    ["hcat(barArea, extraArea) = @@ in2", "¿barArea ¿extraArea hcat 2", "``#4\t#5\tarea\textraArea\n0.22\t0.31\t0.44\t0.6`` in2"],
+    ["barArea & L = @@ in2", "¿barArea ¿L &", "Error. Appending incompatible units. in2"],
+    ["frameRow & 5 = @", "¿frameRow ®5/1 &", "Error. Can not append a value without a variable name"],
+    ["vcat(barArea, extraArea) = @", "¿barArea ¿extraArea vcat 2", "Error. Unmatched dimensions."],
+    ["lmap & loadVec = @@ kips", "¿lmap ¿loadVec &", "``\tA\tB\tloadVec\na\t1\t2\t5\nb\t3\t4\t6`` kips"],
+    ["loadVec & lmap = @@ kips", "¿loadVec ¿lmap &", "``\tloadVec\tA\tB\na\t5\t1\t2\nb\t6\t3\t4`` kips"],
+    ["lmap & extraArea = @", "¿lmap ¿extraArea &", "Error. Mis-matched number of elements"],
+    ["2 lmap = @@ kN", "®2/1 ¿lmap ⌧", "``\tA\tB\na\t8.896443230521\t17.792886461042\nb\t26.689329691563\t35.585772922084`` kN"],
+    ["2 wf = @", "®2/1 ¿wf ⌧", "``\tA\tw\n\tin²\tlbf/ft\nW8X31\t18.3\t62\nW8X18\t10.5\t36``"],
+    ["wf * 2 = @", "¿wf ®2/1 *", "``\tA\tw\n\tin²\tlbf/ft\nW8X31\t18.3\t62\nW8X18\t10.5\t36``"],
+    ["1.5 wf = @", "®15/10 ¿wf ⌧", "``\tA\tw\n\tin²\tlbf/ft\nW8X31\t13.7\t47\nW8X18\t7.89\t27``"],
+    ["wf / 2 = @", "¿wf ®2/1 /", "Error. A data frame can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["-wf = @", "¿wf ~", "Error. A data frame can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["wf + 1 = @", "¿wf ®1/1 +", "Error. A data frame can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["2 'kips' wf = @@", "®2/1 applyUnit kips ¿wf ⌧", "Error. A data frame can only be multiplied by a unit-less number. For other math, use a labeled matrix."],
+    ["length(frameRow) = @", "¿frameRow length", "3"],
+    ["length(lmap) = @", "¿lmap length", "4"],
+    ["length(barArea) = @", "¿barArea length", "3"],
+    // A unit on a non-numeric result is an error, not a crash.
+    ["[true, false] = @@ kips", "true false matrix 1 2", "Error. Only a numeric result can have a unit. kips"],
+    ["\"abc\" = @@ kips", "\"abc\"", "Error. Only a numeric result can have a unit. kips"],
+    ["2 > 1 = @@ kips", "®2/1 ®1/1 >", "Error. Only a numeric result can have a unit. kips"],
     [`100 '°C' = @@ °F`, `®100/1 applyUnit °C`, `212 °F`],
     [`(0, 100; 20, 37) '°C' = @@ °F`, `®0/1 ®100/1 ®20/1 ®37/1 matrix 2 2 applyUnit °C`, `(32, 212; 68, 98.6) °F`],
     [`[32; 212] '°F' = @@ °C`, `®32/1 ®212/1 matrix 2 1 applyUnit °F`, `[0; 100] °C`],
@@ -1417,6 +1459,70 @@ dateFormat: d mmm yyyy
   }
 }
 
+// Hurmet never writes a saved result 〔…〕 in a calculation without a display selector
+// prefix. If it finds one, the document was edited after Hurmet saved it. So stop.
+const testInvalidResults = async() => {
+  console.log("\nNow testing invalid saved results…")
+  console.log("")
+  const check = (label, actual, expected) => {
+    numTests += 1
+    if (actual !== expected) {
+      numErrors += 1
+      console.log("invalid result test: " + label)
+      console.log("expected: " + expected)
+      console.log("actual:   " + actual)
+      console.log("")
+    }
+  }
+  const run = async md => {
+    try {
+      return await hurmet.updateAndSave(md)
+    } catch (err) {
+      return err.message
+    }
+  }
+  const tick = "`"
+  const head = "---------------\ndecimalFormat: 1,000,000.\ndateFormat: yyyy-mm-dd\n---------------\n\n"
+  const calc = (prefix, entry) => "¢" + prefix + tick + " " + entry + " " + tick
+
+  // Three invalid calculations, plus a display-mode one, all reported with line numbers.
+  const md = head + [
+    calc("", "x = 2 〔2〕"),
+    calc("", "y = 2 x = 〔4〕"),
+    calc("?", "z = 3 x = 〔6〕"),
+    calc("", "@test x < 3 〔x < 3, ok ✓〕"),
+    "¢¢ w = 4 x\n= 〔8〕 ¢¢"
+  ].join("\n\n") + "\n"
+  const output = await run(md)
+  check("stops", output.startsWith("Error. Hurmet stopped."), true)
+  check("line 6", output.includes("line 6: " + calc("", "x = 2 〔2〕")), true)
+  check("line 8", output.includes("line 8: " + calc("", "y = 2 x = 〔4〕")), true)
+  check("a prefix is fine", output.includes("z = 3 x"), false)
+  check("@test", output.includes("line 12: " + calc("", "@test x < 3 〔x < 3, ok ✓〕")), true)
+  check("display mode", output.includes("line 14: ¢¢ w = 4 x …"), true)
+
+  // A 〔…〕 inside a string is not a saved result.
+  const strOutput = await run(head + calc("", 's = "〔x〕"') + "\n\n" + calc("", "s = @") + "\n")
+  check("string", strOutput.startsWith("Error."), false)
+
+  // A display selector at both the beginning and the end. Use the ending one.
+  const both = await run(head + [
+    calc("", "L = 3 'ft'"),
+    calc("?", "y = 2 L = ?? m 〔6〕"),
+    calc("??", "z = 2 L = 〔1.8288 m〕 ?"),
+    calc("?", "u = 2 L = @@ m"),
+    "¢¢? w = 2 L = ?? m 〔6〕 ¢¢",
+    calc("??", "g = 3 'ft' = 〔0.9144〕 m"),
+    calc("?", "cost = 4 = $〔4〕")
+  ].join("\n\n") + "\n")
+  check("both, result left in", both.includes(calc("??", "y = 2 L = 〔1.8288〕 m")), true)
+  check("both, result first", both.includes(calc("?", "z = 2 L = 〔6〕")), true)
+  check("both, no result", both.includes(calc("@@", "u = 2 L = 〔1.8288〕 m")), true)
+  check("both, display mode", both.includes("¢¢?? w = 2 L = 〔1.8288〕 m ¢¢"), true)
+  check("prefix only", both.includes(calc("??", "g = 3 'ft' = 〔0.9144〕 m")), true)
+  check("prefix only, currency", both.includes(calc("?", "cost = 4 = $〔4〕")), true)
+}
+
 // Temml renders the corner name of a labeled matrix in the top left cell.
 const testLabeledMatrixRender = async() => {
   console.log("\nNow testing the rendering of a labeled matrix…")
@@ -1566,7 +1672,7 @@ const testSketches = async() => {
   check("caption hurmet2html", capHtmlRegEx.test(await hurmet.hurmet2html(capMd)), true)
 }
 
-testSavedResults().then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
+testSavedResults().then(testInvalidResults).then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
   console.log("Done.")
   console.log("Number of tests =  " + numTests)
   console.log("Number of errors = " + numErrors)

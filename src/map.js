@@ -9,45 +9,49 @@ import { identifyRange } from "./dataframe"
  * In a map, every value is of the same data type and has the same unit-of-measure.
  */
 
-const checkUnitEquality = (u1, u2) => {
-  let x
-  let y
-  if (u1.expos && u2.expos) {
-    x = u1.expos
-    y = u2.expos
-  } else {
-    x = u1
-    y = u2
+const append = (o1, o2, tkn, unitAware) => {
+  // Append a variable onto a map, as a new column. The variable name becomes the column
+  // heading. A scalar can be appended to a map with one row of data. A column vector can
+  // be appended to a map with the same number of rows.
+  if (tkn === "vcat") { return errorOprnd("BAD_CONCAT") }
+  const isLeft = Boolean(o1.dtype & dt.MAP)
+  const oprnd = clone(isLeft ? o1 : o2)
+  const addend = isLeft ? o2 : o1
+  if ((addend.dtype & dt.MAP) || (addend.dtype & dt.ROWVECTOR) ||
+      (addend.dtype & dt.MATRIX) || addend.dtype >= dt.DATAFRAME) {
+    return errorOprnd("BAD_APPEND", "map, row vector, matrix, or table to a map")
   }
-  if (Array.isArray(x)) {
-    if (Array.isArray(y)) {
-      if (x.length !== y.length) { return false }
-      x.forEach((e, i) => { if (e !== y[i]) { return false } })
-      return true
-    } else {
-      return false
-    }
-  } else {
-    return x === y
-  }
-}
+  if (!addend.name) { return errorOprnd("BAD_APPEND", "value without a variable name") }
 
-const append = (o1, o2, shape1, shape2) => {
-  let map
-  let scalar
-  if (o1.dtype & dt.MAP) {
-    if (shape2 !== "scalar") { return errorOprnd("BAD_APPEND", shape2) }
-    map = o1
-    scalar = o2
-  } else {
-    if (shape1 !== "scalar") { return errorOprnd("BAD_APPEND", shape1) }
-    map = o2
-    scalar = o1
+  // Check the data type and unit.
+  const baseType = dtype => {
+    const type = dtype & ~(dt.MAP | dt.COLUMNVECTOR | dt.QUANTITY)
+    return type === dt.BOOLEANFROMCOMPARISON ? dt.BOOLEAN : type
   }
-  if (!(map.dtype & scalar.dtype)) { errorOprnd("MAP_APPEND") }
-  if (!checkUnitEquality(map.unit, scalar.unit)) { errorOprnd("UNIT_APEND") }
-  map.value.set(scalar.name, scalar.value)
-  return map
+  if (baseType(addend.dtype) !== baseType(oprnd.dtype)) { return errorOprnd("MAP_APPEND") }
+  if (unitAware && (oprnd.dtype & dt.RATIONAL)) {
+    const mapExpos = oprnd.unit && oprnd.unit.expos ? oprnd.unit.expos : null
+    const addendExpos = addend.unit && addend.unit.expos ? addend.unit.expos : null
+    if (!mapExpos || !addendExpos || mapExpos.some((e, k) => e !== addendExpos[k])) {
+      return errorOprnd("UNIT_APEND")
+    }
+  }
+
+  // Check the number of rows.
+  const data = oprnd.value.data
+  const numRows = data[0].length
+  const column = (addend.dtype & dt.COLUMNVECTOR) ? [...addend.value] : [addend.value]
+  if (column.length !== numRows) { return errorOprnd("MIS_ELNUM") }
+
+  // Insert the column. A scalar on the left goes in front of the existing data,
+  // but after any column of row names.
+  const headings = oprnd.value.headings
+  const pos = isLeft ? headings.length : (oprnd.value.rowMap ? 1 : 0)
+  data.splice(pos, 0, column)
+  headings.splice(pos, 0, addend.name)
+  oprnd.value.columnMap = Object.create(null)
+  headings.forEach((heading, k) => { oprnd.value.columnMap[heading] = k })
+  return oprnd
 }
 
 const convertFromBaseUnits = (data, gauge, factor) => {

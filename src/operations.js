@@ -6,10 +6,33 @@ import { Matrix } from "./matrix"
 import { compare } from "./compare"
 
 // Hurmet math operators are overloaded to handle operands of various shapes.
-// Those shapes being scalars, vectors, matrices, and maps.
+// Those shapes being scalars, vectors, and matrices. Maps and data frames can only be
+// multiplied by a unit-less number.
 // This file implements the overloading.
 
 // Some helper functions
+
+const numSigDigits = str => {
+  // The number of significant digits in a numeric string, e.g. "0.0250" → 3, "600" → 3.
+  const digits = str.replace(/^[-+]/, "").replace(/[eE].*$/, "").replace(".", "")
+  return Math.max(digits.replace(/^0+/, "").length, 1)
+}
+
+const multiplyDataFrame = (df, x) => {
+  // Data frame values are strings. Write each product with at least as many
+  // significant digits as the original value, and never drop an integer digit.
+  df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
+    if (e === "" || isNaN(e)) { return e }
+    const product = Rnl.multiply(x, Rnl.fromString(e))
+    const quotient = product[0] / product[1]
+    const numIntDigits = quotient === BigInt(0)
+      ? 0
+      : String(quotient < BigInt(0) ? -quotient : quotient).length
+    return Rnl.toStringSignificant(product, Math.max(numSigDigits(e), numIntDigits))
+  }))
+  return df
+}
+
 const dotProduct = (a, b) => {
   return a.map((e, j) => Rnl.multiply(e, b[j])).reduce((m, n) => Rnl.add(m, n))
 }
@@ -84,71 +107,6 @@ const unary = {
     factorial(m) { return m.map(row => row.map(e => Rnl.factorial(e))) },
     doubleFactorial(m) { return m.map(row => row.map(e => Rnl.doubleFactorial(e))) },
     not(m)       { return m.map(row => row.map(e => !e)) }
-  },
-
-  map: {
-    abs(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-      ? column.map(e => Rnl.abs(e))
-      : column
-    )
-      return map
-    },
-    negate(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-      ? column.map(e => Rnl.negate(e))
-      : column
-    )
-      return map
-    },
-    exp(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.exp(e))
-        : column
-      )
-      return map
-    },
-    floor(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.floor(e))
-        : column
-      )
-      return map
-    },
-    ceil(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.ceil(e))
-        : column)
-      return map
-    },
-    percent(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.multiply(oneTenth, e))
-        : column
-      )
-      return map
-    },
-    factorial(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.factorial(e))
-        : column
-      )
-      return map
-    },
-    doubleFactorial(map) {
-      map.data = map.data.map(column => Rnl.isRational(column[0])
-        ? column.map(e => Rnl.doubleFactorial(e))
-        : column
-      )
-      return map
-    },
-    not(map) {
-      map.data = map.data.map(column => typeof column[0] === "boolean"
-       ? column.map(e => !e)
-       : column
-      )
-      return map
-    }
   }
 }
 
@@ -190,8 +148,7 @@ const dtype = {
     complex(t0, t1, tkn) { return t0 }
   },
   vector: {
-    scalar(t0, t1, tkn) { return t0 },
-    map(t0, t1, tkn)    { return t1 + (t0 & dt.ROWVECTOR) + (t0 & dt.COLUMNVECTOR) }
+    scalar(t0, t1, tkn) { return t0 }
   },
   rowVector: {
     rowVector(t0, t1, tkn) { return tkn === "vcat" ? t0 - dt.ROWVECTOR + dt.MATRIX : t0 },
@@ -217,18 +174,13 @@ const dtype = {
     scalar(t0, t1, tkn) { return t0 },
     rowVector(t0, t1, tkn) { return t0 },
     columnVector(t0, t1, tkn) { return tkn === "*" || tkn === "⌧" ? t1 : t0 },
-    matrix(t0, t1, tkn) { return t0 },
-    map(t0, t1, tkn)    { return 0 }
+    matrix(t0, t1, tkn) { return t0 }
   },
   dataFrame: {
     scalar(t0, t1, tkn) { return t0 }
   },
   map: {
-    scalar(t0, t1, tkn) { return t0 },
-    vector(t0, t1, tkn) { return t0 },
-    columnVector(t0, t1, tkn) { return t0 },
-    matrix(t0, t1, tkn) { return 0 },
-    map(t0, t1, tkn)    { return t0 }
+    scalar(t0, t1, tkn) { return t0 }
   }
 }
 
@@ -302,92 +254,14 @@ const binary = {
       concat(x, m)   { return errorOprnd("BAD_CONCAT") }
     },
     dataFrame: {
-      multiply(x, df) {
-        df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-          let L = e.length
-          if (e.indexOf(".")) { L -= 1 }
-          return Rnl.toStringSignificant(Rnl.multiply(x, Rnl.fromString(e)), L)
-        }))
-        return df
-      },
-      divide(x, df) {
-        df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-          let L = e.length
-          if (e.indexOf(".")) { L -= 1 }
-          return Rnl.toStringSignificant(Rnl.divide(x, Rnl.fromString(e)), L)
-        }))
-        return df
-      }
+      // A data frame can be multiplied by a unit-less number.
+      multiply(x, df) { return multiplyDataFrame(df, x) }
     },
     map: {
-      // Binary operations with a scalar and a map.
-      // Perform element-wise operations.
-      add(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.add(scalar, e))
-          : col
-        )
-        return map
-      },
-      subtract(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.subtract(scalar, e))
-          : col
-        )
-        return map
-      },
+      // A map can be multiplied by a unit-less number. No other math is available.
       multiply(scalar, map) {
         map.data =  map.data.map(col => Rnl.isRational(col[0])
           ? col.map(e => Rnl.multiply(scalar, e))
-          : col
-        )
-        return map
-      },
-      divide(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.divide(scalar, e))
-          : col
-        )
-        return map
-      },
-      power(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.power(scalar, e))
-          : col
-        )
-        return map
-      },
-      modulo(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.mod(scalar, e))
-          : col
-        )
-        return map
-      },
-      rem(scalar, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.rem(scalar, e))
-          : col
-        )
-        return map
-      },
-      and(scalar, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => scalar && e)
-          : col
-        )
-        return map
-      },
-      or(scalar, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => scalar || e)
-          : col
-        )
-        return map
-      },
-      xor(scalar, map) {
-        map.data =  map.data.map(col =>  typeof col[0] === "boolean"
-          ? col.map(e => scalar !== e)
           : col
         )
         return map
@@ -756,79 +630,6 @@ const binary = {
         return m.map((row, i) => [v[i], ...row])
       },
       unshift(x, y) { return "BAD_CONCAT" }
-    },
-    map: {
-      // Binary operations between a column vector and a map
-      add(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.add(vector[i], e))
-          : col
-        )
-        return map
-      },
-      subtract(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.subtract(vector[i], e))
-          : col
-        )
-        return map
-      },
-      multiply(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.multiply(vector[i], e))
-          : col
-        )
-        return map
-      },
-      divide(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.divide(vector[i], e))
-          : col
-        )
-        return map
-      },
-      power(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.power(vector[i], e))
-          : col
-        )
-        return map
-      },
-      modulo(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.mod(vector[i], e))
-          : col
-        )
-        return map
-      },
-      rem(vector, map) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.rem(vector[i], e))
-          : col
-        )
-        return map
-      },
-      and(vector, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => vector[i] && e)
-          : col
-        )
-        return map
-      },
-      or(vector, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => vector[i] || e)
-          : col
-        )
-        return map
-      },
-      xor(vector, map) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => vector[i] !== e)
-          : col
-        )
-        return map
-      }
     }
   },
 
@@ -957,182 +758,26 @@ const binary = {
         if (x[0].length !== y[0].length) { return errorOprnd("MIS_ELNUM") }
         return x.concat(y)
       }
-    },
-    map: {
-
     }
   },
 
   dataFrame: {
-    multiply(df, scalar) {
-      df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-        let L = e.length
-        if (e.indexOf(".")) { L -= 1 }
-        return Rnl.toStringSignificant(Rnl.multiply(scalar, Rnl.fromString(e)), L)
-      }))
-      return df
-    },
-    divide(df, scalar) {
-      df.data = df.data.map(col => isNaN(col[0]) ? col : col.map(e => {
-        let L = e.length
-        if (e.indexOf(".")) { L -= 1 }
-        return Rnl.toStringSignificant(Rnl.divide(scalar, Rnl.fromString(e)), L)
-      }))
-      return df
+    scalar: {
+      // A data frame can be multiplied by a unit-less number. No other math is available.
+      multiply(df, x) { return multiplyDataFrame(df, x) }
     }
   },
 
   map: {
     scalar: {
-      // Binary opertions on a map and a scalar
-      add(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.add(e, scalar))
-          : col
-        )
-        return map
-      },
-      subtract(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.subtract(e, scalar))
-          : col
-        )
-        return map
-      },
+      // A map can be multiplied by a unit-less number. No other math is available.
       multiply(map, scalar) {
         map.data =  map.data.map(col => Rnl.isRational(col[0])
           ? col.map(e => Rnl.multiply(e, scalar))
           : col
         )
         return map
-      },
-      divide(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.divide(e, scalar))
-          : col
-        )
-        return map
-      },
-      power(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.power(e, scalar))
-          : col
-        )
-        return map
-      },
-      modulo(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.mod(e, scalar))
-          : col
-        )
-        return map
-      },
-      rem(map, scalar) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map(e => Rnl.rem(e, scalar))
-          : col
-        )
-        return map
-      },
-      and(map, scalar) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => e && scalar)
-          : col
-        )
-        return map
-      },
-      or(map, scalar) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => e || scalar)
-          : col
-        )
-        return map
-      },
-      xor(map, scalar) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map(e => e !== scalar)
-          : col
-        )
-        return map
       }
-    },
-    columnVector: {
-      add(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.add(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      subtract(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.subtract(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      multiply(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.multiply(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      divide(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.divide(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      power(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.power(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      modulo(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.mod(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      rem(map, vector) {
-        map.data =  map.data.map(col => Rnl.isRational(col[0])
-          ? col.map((e, i) => Rnl.rem(e, vector[i]))
-          : col
-        )
-        return map
-      },
-      and(map, vector) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => e && vector[i])
-          : col
-        )
-        return map
-      },
-      or(map, vector) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => e || vector[i])
-          : col
-        )
-        return map
-      },
-      xor(map, vector) {
-        map.data =  map.data.map(col => typeof col[0] === "boolean"
-          ? col.map((e, i) => e !== vector[i])
-          : col
-        )
-        return map
-      }
-    },
-    matrix: {
-
-    },
-    map: {
-
     }
   }
 }
@@ -1140,8 +785,6 @@ const binary = {
 // Binary relations get their own object, separate from other binary operations.
 // That's because Hurmet allows chained comparisons, as in  a < b < c.
 // So we have to pass yPrev as well as the two current operands.
-
-const strOps = ["∈", "in", "∋", "⊇", "∉", "!in", "∌", "⊈", "⊉"]
 
 const relations = {
   scalar: {
@@ -1169,20 +812,6 @@ const relations = {
           return m.map(row => row.map(e => compare(op, x, e, yPrev)))
         } else if (Array.isArray(yPrev)) {
           return m.map((row, i) => row.map((e, j) => compare(op, x, e, yPrev[i][j])))
-        } else {
-          // Error.
-        }
-      }
-    },
-    map: {
-      relate(op, x, map, yPrev) {
-        if (yPrev === undefined) {
-          map.data =  map.data.map((column, j) =>
-            j > 0 || typeof column[0] !== "string" || strOps.includes(op)
-            ? column.map(e => compare(op, x, e, undefined))
-            : column
-          )
-          return map
         } else {
           // Error.
         }
@@ -1228,18 +857,6 @@ const relations = {
           return x.map((e, i) => compare(op, e, y[i], undefined))
         }
       }
-    },
-    map: {
-      relate(op, v, map, yPrev) {
-        if (yPrev === undefined) {
-          map.data =  map.data.map((column, j) =>
-            j > 0 || typeof column[0] !== "string" || strOps.includes(op)
-            ? column.map((e, i) => compare(op, v[i], e, undefined))
-            : column
-          )
-          return map
-        }
-      }
     }
   },
   matrix: {
@@ -1282,15 +899,6 @@ export const isDivByZero = (quotient, shape) => {
       for (let i = 0; i < quotient.length; i++) {
         for (let j = 0; j < quotient[0].length; j++) {
           if (quotient[i][j][1] === BigInt(0)) { return true }
-        }
-      }
-      return false
-    case "map":
-      for (let j = 0; j < quotient.data[0].length; j++) {
-        if (Rnl.isRational(quotient.data[j][0])) {
-          for (let i = 0; i < quotient.data.length; i++) {
-            if (quotient.data[i][j][1] === BigInt(0)) { return true }
-          }
         }
       }
       return false

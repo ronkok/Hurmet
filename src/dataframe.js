@@ -406,7 +406,7 @@ const dataFrameFromTSV = (str, vars) => {
     }
     return {
       value: { data, headings, columnMap, rowMap, usedRows },
-      unit: (dtype[0] === dt.RATIONAL ? { expos: allZeros } : null),
+      unit: (dtype[iStart] === dt.RATIONAL ? { expos: allZeros } : null),
       dtype: dt.MAP + dtype[iStart]
     }
   } else {
