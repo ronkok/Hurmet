@@ -64001,6 +64001,7 @@ const actions = Object.freeze({
         btn.classList.remove('active');
       });
       appState.tool = 'zoom';
+      domRefs.canvas.style.cursor = 'crosshair';
       return null
     },
     extents(appState, domRefs, dwg) {
@@ -66746,7 +66747,7 @@ const init$1 = (document, appState, domRefs, dwg) => {
 };
 
 const digitRegex = /^[0-9]$/;
-const toolKeys = ['Escape', 'Escape', 'd', 'D', 'l', 'L', 'w', 'W', 'f', 'F', 'r', 'R', 'o', 'O', 't', 'T', 'a', 'A', 's', 'S'];
+const toolKeys = ['Escape', 'Escape', 'd', 'D', 'l', 'L', 'w', 'W', 'f', 'F', 'r', 'R', 'o', 'O', 't', 'T', 'a', 'A', 's', 'S', 'k', 'K'];
 const snapKeys = [' ', 'g', 'G', 'e', 'E', 'c', 'C', 'm', 'M', 'n', 'N', 'p', 'P', 'i', 'I', 'j', 'J'];
 const lockKeys = ['u', 'U', 'x', 'X', 'y', 'Y'];
 
@@ -66842,6 +66843,8 @@ const handleKeyDown = (event, document, appState, domRefs, dwg, tool = null) => 
     event.preventDefault();
     const toolBtn = Array.from(document.querySelectorAll('#tool-form .palette-btn'))
       .find(btn => (btn.getAttribute('data-key') || '').toLowerCase() === event.key.toLowerCase());
+    // The click runs even when the tool is already active. For most tools that
+    // changes nothing, but tools in toolsThatClearWorkingState will clear their working state.
     toolBtn.click();
     if (appState.tool !== previousTool && appState.tool !== 'text') {
       // Keep a Measure Area result, as a palette button click does.
@@ -71503,13 +71506,13 @@ const sketchHtml = `
               <span class="key-hint"></span>
             </button>
 
-            <button type="button" class="palette-btn" title="Trim to reference line&#10;First click selects a reference line segment.&#10;Subsequent clicks trim other elements." data-tool="trim" data-key="">
+            <button type="button" class="palette-btn" title="Trim to reference line&#10;First click selects a reference line segment.&#10;Subsequent clicks trim other elements.&#10;(K key to pick a new reference line)" data-tool="trim" data-key="K">
               <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
                 <line x1="4" y1="12" x2="20" y2="12" stroke="#ff8c00" stroke-width="2" stroke-linecap="round"/>
                 <line x1="9" y1="11" x2="9" y2="1" stroke="#222" stroke-width="2" stroke-linecap="butt"/>
                 <line x1="15" y1="13" x2="15" y2="23" stroke="#222" stroke-width="2" stroke-linecap="butt"/>
               </svg>
-              <span class="key-hint"></span>
+              <span class="key-hint">K</span>
             </button>
             <button type="button" class="palette-btn" title="Trim both&#10;Click-click on 2 lines" data-tool="join" data-key="">
               <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">

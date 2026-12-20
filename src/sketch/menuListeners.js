@@ -591,7 +591,7 @@ const init = (document, appState, domRefs, dwg) => {
 }
 
 const digitRegex = /^[0-9]$/
-const toolKeys = ['Escape', 'Escape', 'd', 'D', 'l', 'L', 'w', 'W', 'f', 'F', 'r', 'R', 'o', 'O', 't', 'T', 'a', 'A', 's', 'S'];
+const toolKeys = ['Escape', 'Escape', 'd', 'D', 'l', 'L', 'w', 'W', 'f', 'F', 'r', 'R', 'o', 'O', 't', 'T', 'a', 'A', 's', 'S', 'k', 'K'];
 const snapKeys = [' ', 'g', 'G', 'e', 'E', 'c', 'C', 'm', 'M', 'n', 'N', 'p', 'P', 'i', 'I', 'j', 'J'];
 const lockKeys = ['u', 'U', 'x', 'X', 'y', 'Y'];
 
@@ -687,6 +687,8 @@ const handleKeyDown = (event, document, appState, domRefs, dwg, tool = null) => 
     event.preventDefault()
     const toolBtn = Array.from(document.querySelectorAll('#tool-form .palette-btn'))
       .find(btn => (btn.getAttribute('data-key') || '').toLowerCase() === event.key.toLowerCase())
+    // The click runs even when the tool is already active. For most tools that
+    // changes nothing, but tools in toolsThatClearWorkingState will clear their working state.
     toolBtn.click()
     if (appState.tool !== previousTool && appState.tool !== 'text') {
       // Keep a Measure Area result, as a palette button click does.
