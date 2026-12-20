@@ -900,7 +900,7 @@ export const sketchHtml = `
               <span class="key-hint"></span>
             </button>
 
-            <button type="button" class="palette-btn" title="Trim to reference line&#10;First click selects a reference line segment.&#10;Subsequent clicks trim other elements.&#10;(K key to pick a new reference line)" data-tool="trim" data-key="K">
+            <button type="button" class="palette-btn" title="Trim to reference line&#10;First click selects a reference line segment.&#10;Subsequent clicks trim other elements." data-tool="trim" data-key="K">
               <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
                 <line x1="4" y1="12" x2="20" y2="12" stroke="#ff8c00" stroke-width="2" stroke-linecap="round"/>
                 <line x1="9" y1="11" x2="9" y2="1" stroke="#222" stroke-width="2" stroke-linecap="butt"/>
