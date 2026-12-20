@@ -452,6 +452,7 @@ export const actions = Object.freeze({
         btn.classList.remove('active')
       })
       appState.tool = 'zoom'
+      domRefs.canvas.style.cursor = 'crosshair'
       return null
     },
     extents(appState, domRefs, dwg) {
