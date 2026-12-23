@@ -106,8 +106,10 @@ const eventLoopBody = function*() {
     // Grabbing a corner (or, for a line, an endpoint) of a selected
     // image/rect/line's blue selection marks resizes it. This is checked
     // ahead of the per-tool branches below, but hitTest() returns null unless
-    // the Select tool is active — see resizeHandle.js.
-    const resizeCorner = (isPointerEvent && isInsideSketch && event.type === 'pointerdown' && event.button === 0)
+    // the Select tool is active — see resizeHandle.js. With the shift key held,
+    // the user is toggling the selection, not resizing.
+    const resizeCorner = (isPointerEvent && isInsideSketch && event.type === 'pointerdown' &&
+                          event.button === 0 && !event.shiftKey)
       ? resizeHandle.hitTest(event, appState, dwg)
       : null
     if (isPointerEvent && isInsideSketch && event.type === 'pointerdown' && event.button === 0) {

@@ -125,6 +125,170 @@ const pushUnique = (array, element) => {
   }
 }
 
+// Helper: is the element entirely within the box?
+const isInsideBox = (el, { xMin, xMax, yMin, yMax }) => {
+  // Check if all segments of the element are within the selection box
+  let elementIsInside = false
+  switch (el.tag) {
+    case 'line':
+    case 'rect':
+    case 'image':
+    case 'polygon':
+      elementIsInside = el.endPoints.every(pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax)
+      break
+    case 'path':
+      elementIsInside = el.attrs['data-freehand']
+        // A freehand stroke keeps endPoints empty on purpose (see
+        // snap.js — it would otherwise bloat endpoint-snap's search
+        // pool), so check containment against its sampled segments
+        // instead.
+        ? el.segments.every(seg => seg.x1 >= xMin && seg.x1 <= xMax && seg.y1 >= yMin && seg.y1 <= yMax &&
+                                    seg.x2 >= xMin && seg.x2 <= xMax && seg.y2 >= yMin && seg.y2 <= yMax)
+        : el.endPoints.every(pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax) &&
+          // An arc step may bulge out of the box between its ends.
+          el.segments.every(seg => (seg.type !== 'arc' && seg.type !== 'ellipticalArc') ||
+            curveSegmentExtremes(seg).every(pt => pt.x >= xMin && pt.x <= xMax &&
+                                                   pt.y >= yMin && pt.y <= yMax))
+      break
+    case 'circle':
+      elementIsInside = (el.attrs.cx - el.attrs.r >= xMin) &&
+                        (el.attrs.cx + el.attrs.r <= xMax) &&
+                        (el.attrs.cy - el.attrs.r >= yMin) &&
+                        (el.attrs.cy + el.attrs.r <= yMax)
+      break
+    case 'ellipse': {
+      const { halfW, halfH } = ellipseBoundingHalfExtents(el)
+      elementIsInside = (el.attrs.cx - halfW >= xMin) &&
+                        (el.attrs.cx + halfW <= xMax) &&
+                        (el.attrs.cy - halfH >= yMin) &&
+                        (el.attrs.cy + halfH <= yMax)
+      break
+    }
+    case 'text':
+      const box = el.boundingBox
+      elementIsInside = (box.x >= xMin) &&
+                       (box.x + box.width <= xMax) &&
+                       (box.y >= yMin) &&
+                       (box.y + box.height <= yMax)
+      break
+    default:
+      elementIsInside = false
+  }
+  return elementIsInside
+}
+
+// Helper: is any part of the element within the box?
+const touchesBox = (el, { xMin, xMax, yMin, yMax }) => {
+  // Check if any segment of the element intersects the selection box
+  let intersects = false
+  switch (el.tag) {
+    case 'line':
+    case 'rect':
+    case 'image':
+    case 'path':
+    case 'polygon':
+      // Check each segment of the element
+      intersects = el.segments.some(seg => {
+        if (seg.type === 'lineSegment') {
+          const p1 = {x: seg.x1, y: seg.y1};
+          const p2 = {x: seg.x2, y: seg.y2};
+          return segmentIntersectsRect(p1, p2, xMin, yMin, xMax, yMax);
+        }
+        if (seg.type === 'arc' || seg.type === 'ellipticalArc') {
+          return curveSegmentIntersectsRect(seg, xMin, yMin, xMax, yMax)
+        }
+        return false
+      });
+      break
+    case 'circle': {
+      // Check if the circle intersects the selection box
+      const cx = el.attrs.cx;
+      const cy = el.attrs.cy;
+      const r = el.attrs.r;
+      // Find the closest point on the rectangle to the circle's center
+      const closestX = Math.max(xMin, Math.min(cx, xMax));
+      const closestY = Math.max(yMin, Math.min(cy, yMax));
+      // Calculate the distance between the circle's center and this closest point
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      intersects = (dx * dx + dy * dy) <= (r * r);
+      break
+    }
+    case 'ellipse': {
+      // Like a circle, the box selects an ellipse when it touches the
+      // ellipse's area. Either the outline touches the box (which also
+      // covers an ellipse wholly inside the box), or the box lies wholly
+      // inside the ellipse, in which case so does the box's center.
+      const { cx, cy, rx, ry } = el.attrs
+      const angle = el.angle || 0
+      const outline = { type: 'ellipticalArc', cx, cy, rx, ry, angle, t0: 0, sweep: 2 * Math.PI }
+      if (curveSegmentIntersectsRect(outline, xMin, yMin, xMax, yMax)) {
+        intersects = true
+      } else {
+        const θ = angle * Math.PI / 180
+        const dx = (xMin + xMax) / 2 - cx
+        const dy = (yMin + yMax) / 2 - cy
+        const u = (dx * Math.cos(θ) + dy * Math.sin(θ)) / rx
+        const v = (-dx * Math.sin(θ) + dy * Math.cos(θ)) / ry
+        intersects = u * u + v * v <= 1
+      }
+      break
+    }
+    case 'text': {
+      const box = el.boundingBox
+      intersects = !(box.x > xMax || box.x + box.width < xMin || box.y > yMax || box.y + box.height < yMin)
+      break
+    }
+    default:
+      intersects = false
+      break
+  }
+  return intersects
+}
+
+// What a selection window catches, as an array of units. A unit is a whole
+// group or a single element, and no element is in more than one unit.
+const unitsInWindow = (elements, firstPoint, lastPoint) => {
+  const box = {
+    xMin: Math.min(firstPoint.x, lastPoint.x),
+    xMax: Math.max(firstPoint.x, lastPoint.x),
+    yMin: Math.min(firstPoint.y, lastPoint.y),
+    yMax: Math.max(firstPoint.y, lastPoint.y)
+  }
+  // A drag to the right catches only what is entirely within the box.
+  // A drag to the left also catches whatever crosses the box.
+  const mustEnclose = lastPoint.x > firstPoint.x
+  const isCaught = el => mustEnclose ? isInsideBox(el, box) : touchesBox(el, box)
+  const caught = elements.filter(isCaught)
+
+  const units = []
+  const grouped = new Set() // Every element of the whole groups caught so far
+  caught.filter(selectsAsGroup).forEach(el => {
+    if (grouped.has(el)) { return }
+    const unit = groups.selectionUnit(elements, el)
+    // To enclose a group is to enclose every member of it.
+    if (mustEnclose && !unit.every(isCaught)) { return }
+    unit.forEach(member => grouped.add(member))
+    units.push(unit)
+  })
+  // The rest stand alone, including the text of a dimension or arrow
+  // whose group was not caught.
+  caught.forEach(el => {
+    if (!selectsAsGroup(el) && !grouped.has(el)) { units.push([el]) }
+  })
+  return units
+}
+
+// If the input box holds an edit of one element (its text, or its source), close
+// it. Call this when the selection changes, lest the OK button apply that edit
+// to a different element.
+const closeElementEdit = (appState, domRefs) => {
+  const okButton = domRefs.okButton
+  if (okButton.classList.contains('visible') && ['0', '2'].includes(okButton.dataset.scope)) {
+    utils.closeInputBox(appState, domRefs)
+  }
+}
+
 export const selectTool = Object.freeze({
   // showResizeHandles is false when the join tool reuses this to establish
   // its first click's selection (sketch.js) — join immediately wants a
@@ -240,6 +404,7 @@ export const selectTool = Object.freeze({
     }
     if (selectedElement) {
       // An element was clicked on
+      const wasSelectedAlone = selection.length === 1 && selection[0] === selectedElement
       dwgMgr.popRubberBand(dwg, appState)  // Remove the temporary selection window (if it exists)
       // Handle selection logic
       if (event.shiftKey) {
@@ -295,6 +460,13 @@ export const selectTool = Object.freeze({
           const domElement = domRefs.model.querySelector(`[data-id='${selectedElement.attrs.id}']`)
           domElement.classList.add('selected')
         }
+      }
+      // Keep an edit open only if it is an edit of the one selected element: a text
+      // that was just clicked on, or an element that was already selected alone.
+      const isSelectedAlone = appState.selection.length === 1 &&
+                              appState.selection[0] === selectedElement
+      if (!isSelectedAlone || !(selectedElement.tag === 'text' || wasSelectedAlone)) {
+        closeElementEdit(appState, domRefs)
       }
       appState.selectedByClick = true
       if (showResizeHandles) { resizeHandle.refresh(appState, dwg) }
@@ -360,185 +532,23 @@ export const selectTool = Object.freeze({
     resizeHandle.refresh(appState, dwg)
   },
   selectTheWindow(event, appState, domRefs, dwg) {
-    // Identify elements within or intersecting the selection window
-    // Add them to appState.selection
-    // Remove the temporary selection window
+    // Select the elements caught by the selection window. If the shift key is
+    // held, toggle them instead, and leave the rest of the selection alone.
     const modelPoint = adjustForSnapAndLock(event, appState, dwg)
-    const tempElement = dwgMgr.getTemp(dwg)
-    const firstPoint = tempElement.firstPoint
-    // Clear previous selection
-    if (appState.selection && appState.selection.length > 0) {
-      appState.selection.forEach(selEl => {
-        const domElement = domRefs.model.querySelector(`[data-id='${selEl.attrs.id}']`)
-        if (domElement) {
-          domElement.classList.remove('selected')
-        }
-      })
-      appState.selection = [];
-    }
-    if (modelPoint.x > firstPoint.x) {
-      // Dragged to the right, select elements entirely within the box
-      const xMin = firstPoint.x
-      const xMax = modelPoint.x
-      const yMin = Math.min(firstPoint.y, modelPoint.y)
-      const yMax = Math.max(firstPoint.y, modelPoint.y)
-      const elements = dwgMgr.getChildren(dwg)
-      appState.selection = [] // Elements entirely within the selection box
-      const isInside = el => {
-        // Check if all segments of the element are within the selection box
-        let elementIsInside = false
-        switch (el.tag) {
-          case 'line':
-          case 'rect':
-          case 'image':
-          case 'polygon':
-            elementIsInside = el.endPoints.every(pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax)
-            break
-          case 'path':
-            elementIsInside = el.attrs['data-freehand']
-              // A freehand stroke keeps endPoints empty on purpose (see
-              // snap.js — it would otherwise bloat endpoint-snap's search
-              // pool), so check containment against its sampled segments
-              // instead.
-              ? el.segments.every(seg => seg.x1 >= xMin && seg.x1 <= xMax && seg.y1 >= yMin && seg.y1 <= yMax &&
-                                          seg.x2 >= xMin && seg.x2 <= xMax && seg.y2 >= yMin && seg.y2 <= yMax)
-              : el.endPoints.every(pt => pt.x >= xMin && pt.x <= xMax && pt.y >= yMin && pt.y <= yMax) &&
-                // An arc step may bulge out of the box between its ends.
-                el.segments.every(seg => (seg.type !== 'arc' && seg.type !== 'ellipticalArc') ||
-                  curveSegmentExtremes(seg).every(pt => pt.x >= xMin && pt.x <= xMax &&
-                                                         pt.y >= yMin && pt.y <= yMax))
-            break
-          case 'circle':
-            elementIsInside = (el.attrs.cx - el.attrs.r >= xMin) &&
-                              (el.attrs.cx + el.attrs.r <= xMax) &&
-                              (el.attrs.cy - el.attrs.r >= yMin) &&
-                              (el.attrs.cy + el.attrs.r <= yMax)
-            break
-          case 'ellipse': {
-            const { halfW, halfH } = ellipseBoundingHalfExtents(el)
-            elementIsInside = (el.attrs.cx - halfW >= xMin) &&
-                              (el.attrs.cx + halfW <= xMax) &&
-                              (el.attrs.cy - halfH >= yMin) &&
-                              (el.attrs.cy + halfH <= yMax)
-            break
-          }
-          case 'text':
-            const box = el.boundingBox
-            elementIsInside = (box.x >= xMin) &&
-                             (box.x + box.width <= xMax) &&
-                             (box.y >= yMin) &&
-                             (box.y + box.height <= yMax)
-            break
-          default:
-            elementIsInside = false
-        }
-        return elementIsInside
-      }
-      elements.forEach(el => {
-        if (!isInside(el)) { return }
-        // A grouped element is selected only along with its whole group, and
-        // only when every member of that group is inside the box. The text of
-        // a dimension or arrow may still be selected alone.
-        const unit = selectsAsGroup(el) ? groups.selectionUnit(elements, el) : [el]
-        if (unit.length > 1 && !unit.every(isInside)) { return }
-        unit.forEach(unitEl => {
-          pushUnique(appState.selection, unitEl)
-          // Add a class to visually indicate selection
-          const domElement = domRefs.model.querySelector(`[data-id='${unitEl.attrs.id}']`)
-          domElement.classList.add('selected')
-        })
-      })
-    } else {
-      // Dragged to the left, select elements that intersect the box
-      const xMin = modelPoint.x
-      const xMax = firstPoint.x
-      const yMin = Math.min(firstPoint.y, modelPoint.y)
-      const yMax = Math.max(firstPoint.y, modelPoint.y)
-      const elements = dwgMgr.getChildren(dwg)
-      appState.selection = [] // Elements that intersect the selection box
-      elements.forEach(el => {
-        // Check if any segment of the element intersects the selection box
-        let intersects = false
-        switch (el.tag) {
-          case 'line':
-          case 'rect':
-          case 'image':
-          case 'path':
-          case 'polygon':
-            // Check each segment of the element
-            intersects = el.segments.some(seg => {
-              if (seg.type === 'lineSegment') {
-                const p1 = {x: seg.x1, y: seg.y1};
-                const p2 = {x: seg.x2, y: seg.y2};
-                return segmentIntersectsRect(p1, p2, xMin, yMin, xMax, yMax);
-              }
-              if (seg.type === 'arc' || seg.type === 'ellipticalArc') {
-                return curveSegmentIntersectsRect(seg, xMin, yMin, xMax, yMax)
-              }
-              return false
-            });
-            break
-          case 'circle': {
-            // Check if the circle intersects the selection box
-            const cx = el.attrs.cx;
-            const cy = el.attrs.cy;
-            const r = el.attrs.r;
-            // Find the closest point on the rectangle to the circle's center
-            const closestX = Math.max(xMin, Math.min(cx, xMax));
-            const closestY = Math.max(yMin, Math.min(cy, yMax));
-            // Calculate the distance between the circle's center and this closest point
-            const dx = cx - closestX;
-            const dy = cy - closestY;
-            intersects = (dx * dx + dy * dy) <= (r * r);
-            break
-          }
-          case 'ellipse': {
-            // Like a circle, the box selects an ellipse when it touches the
-            // ellipse's area. Either the outline touches the box (which also
-            // covers an ellipse wholly inside the box), or the box lies wholly
-            // inside the ellipse, in which case so does the box's center.
-            const { cx, cy, rx, ry } = el.attrs
-            const angle = el.angle || 0
-            const outline = { type: 'ellipticalArc', cx, cy, rx, ry, angle, t0: 0, sweep: 2 * Math.PI }
-            if (curveSegmentIntersectsRect(outline, xMin, yMin, xMax, yMax)) {
-              intersects = true
-            } else {
-              const θ = angle * Math.PI / 180
-              const dx = (xMin + xMax) / 2 - cx
-              const dy = (yMin + yMax) / 2 - cy
-              const u = (dx * Math.cos(θ) + dy * Math.sin(θ)) / rx
-              const v = (-dx * Math.sin(θ) + dy * Math.cos(θ)) / ry
-              intersects = u * u + v * v <= 1
-            }
-            break
-          }
-          case 'text': {
-            const box = el.boundingBox
-            intersects = !(box.x > xMax || box.x + box.width < xMin || box.y > yMax || box.y + box.height < yMin)
-            break
-          }
-          default:
-            intersects = false
-            break
-        }
-        if (intersects) {
-          if (selectsAsGroup(el)) {
-            const groupElements = groups.selectionUnit(elements, el)
-            groupElements.forEach(groupEl => {
-              const domElement = domRefs.model.querySelector(`[data-id="${groupEl.attrs.id}"]`)
-              domElement.classList.add('selected')
-              pushUnique(appState.selection, groupEl)
-            })
-          } else {
-            pushUnique(appState.selection, el)
-            // Add a class to visually indicate selection
-            const domElement = domRefs.model.querySelector(`[data-id='${el.attrs.id}']`)
-            domElement.classList.add('selected')
-          }
-        }
-      })
-    }
-    dwgMgr.popRubberBand(dwg, appState)
+    const firstPoint = dwgMgr.getTemp(dwg).firstPoint
+    dwgMgr.popRubberBand(dwg, appState) // Remove the temporary selection window
+    const elements = dwgMgr.getChildren(dwg)
+    const units = unitsInWindow(elements, firstPoint, modelPoint)
+    if (event.shiftKey && units.length === 0) { return } // Nothing to toggle
+
+    const selected = new Set(event.shiftKey ? appState.selection : [])
+    units.forEach(unit => {
+      // A partly selected group becomes wholly selected.
+      const mustDeselect = unit.every(el => selected.has(el))
+      unit.forEach(el => mustDeselect ? selected.delete(el) : selected.add(el))
+    })
+    closeElementEdit(appState, domRefs)
+    utils.updateSelection(elements.filter(el => selected.has(el)), appState, domRefs)
     appState.selectedByClick = false
     resizeHandle.refresh(appState, dwg)
   },
