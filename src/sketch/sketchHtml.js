@@ -873,7 +873,7 @@ export const sketchHtml = `
               </svg>
               <span class="key-hint"></span>
             </button>
-            <button type="button" id="move-button" class="palette-btn" title="Move selected elements&#10;Click-click&#10;or write Δx, Δy; then click this button " data-tool="move" data-key="">
+            <button type="button" id="move-button" class="palette-btn" title="Move selected elements&#10;Click-click&#10;or write Δx, Δy; then click" data-tool="move" data-key="">
               <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
                 <!-- Left rectangle dashed, arrow to right rectangle -->
                 <rect x="0.5" y="7" width="6.5" height="10" fill="none" stroke="#222" stroke-width="1" stroke-dasharray="2 1.5"/>

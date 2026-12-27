@@ -308,7 +308,7 @@ export const moveTool = Object.freeze({
   },
 
   moveByWrittenMeasurement(appState, dwg, domRefs, dx, dy) {
-    if (appState.selection.length === 0) return
+    if (appState.selection.length === 0 || (dx === 0 && dy === 0)) return
     moveSelection(dwg, domRefs, appState, dx, dy)
     recordHistory(null, dwg)
     rebuildIntersectPoints(dwg)

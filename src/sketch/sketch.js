@@ -329,7 +329,7 @@ const eventLoopBody = function*() {
             ;[gotValidMeasurement, measurement] = utils.validateMeasurement(inputBox, appState)
           }
           if ((appState.tool === 'polygon' && numSides > 0 && measurement[0] > 0) ||
-              (gotValidMeasurement && appState.tool !== 'measure')) {
+              (gotValidMeasurement && !['measure', 'mirror', 'move'].includes(appState.tool))) {
             // This becomes a single-click tool. Point 2 is set by the measurement.
             clickClickTool.createFinalElement(event, measurement, appState, domRefs, dwg)
             singleClickPreview.hide()
@@ -339,6 +339,11 @@ const eventLoopBody = function*() {
             // on multiple selected elements.
             if (appState.selection.length === 0) {
               alert(`The ${appState.tool} tool requires one or more selected elements.`)
+              break
+            }
+            if (gotValidMeasurement) {
+              // One click moves the selection by the distance written in the input box.
+              moveTool.moveByWrittenMeasurement(appState, dwg, domRefs, measurement[0], measurement[1])
               break
             }
             const mode = appState.duplicateOnMove ? "duplicate" : "move"

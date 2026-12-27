@@ -2,7 +2,6 @@ import { dwgMgr } from './dwg.js'
 import { resolveFill, markerFamily, markerEnd } from './elementObject.js'
 import { actions } from './menuHandlers.js'
 import { clearTempAndSelection } from './workingState.js'
-import { moveTool } from './moveTool.js'
 import { selectTool } from './selectTool.js'
 import { text } from './text.js'
 import { groups } from './groups.js'
@@ -153,6 +152,14 @@ const linecapFromType = {
 
 const textBoxNeeders = ['text', 'polygon', 'offset', 'fillet', 'rotate', 'array', 'angular-array', 'resize', 'image'];
 
+// Did a tool that reads numbers, such as Rotate, leave its input in the box?
+// Input written under the Select tool may be the user's next text, so keep it.
+const numericInputRegEx = /^[\d\s.,@+\-/′″'"]*\d[\d\s.,@+\-/′″'"]*$/
+const hasLeftoverNumber = (previousTool, inputBox) => {
+  return previousTool !== 'select' && utils.toolInputScope(previousTool) === 1 &&
+    numericInputRegEx.test(inputBox.textContent)
+}
+
 const init = (document, appState, domRefs, dwg) => {
   
   document.querySelectorAll('#tool-form .palette-btn').forEach(btn => {
@@ -194,11 +201,6 @@ const init = (document, appState, domRefs, dwg) => {
         // if a single click-selected image/rect/line is still selected.
         resizeHandle.refresh(appState, dwg)
         domRefs.canvas.style.cursor = 'default'
-      } else if (appState.tool === 'move' && appState.selection.length > 0 && domRefs.inputBox.textContent.trim() !== "") {
-        const [gotValidMeasurement, measurement] = utils.validateMeasurement(domRefs.inputBox, appState)
-        if (gotValidMeasurement) {
-          moveTool.moveByWrittenMeasurement(appState, dwg, domRefs, measurement[0], measurement[1])
-        }
       } else if (circleCursors.includes(appState.tool)) {
         // Some tools use a small circle cursor
         domRefs.canvas.style.cursor = 'url("./circle-cursor.svg") 8 8, crosshair'
@@ -211,8 +213,13 @@ const init = (document, appState, domRefs, dwg) => {
           domRefs.okButton.classList.remove('visible')  
         }
         // Keep a Measure Area result until the next area measurement starts.
-        if (!isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = '' }
+        // Move and Mirror always start with an empty box. Move reads only a
+        // distance written after it is invoked, and Mirror reads nothing.
+        if (['move', 'mirror'].includes(appState.tool) || !isAreaText(domRefs.inputBox.textContent)) { domRefs.inputBox.textContent = '' }
         domRefs.inputBox.blur()
+      } else if (hasLeftoverNumber(previousTool, domRefs.inputBox)) {
+        // Don't let the next click place, say, a rotation angle as text.
+        utils.closeInputBox(appState, domRefs)
       }
       if (!domRefs.okButton.classList.contains('visible')) {
         // Leave the scope alone while an edit is still open in the input box.
