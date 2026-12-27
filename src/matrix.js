@@ -117,9 +117,9 @@ const display = (m, formatSpec, decimalFormat) => {
   return str
 }
 
-const displayAlt = (m, formatSpec, decimalFormat, mode = "plain", suffix = "") => {
+const displayAlt = (m, formatSpec, decimalFormat, mode = "plain") => {
   // Plain text for screen display, or, if mode is "literal", a valid Hurmet matrix
-  // literal for a saved file. suffix, e.g. "%", is appended to each element.
+  // literal for a saved file.
   let str = ""
   if (m.dtype & dt.MATRIX) {
     str += "("
@@ -128,7 +128,7 @@ const displayAlt = (m, formatSpec, decimalFormat, mode = "plain", suffix = "") =
     for (let i = 0; i < numRows; i++) {
       for (let j = 0; j < numCols; j++) {
         str += elementDisplay(m.value[i][j], m.dtype, formatSpec, decimalFormat, mode) +
-          suffix + ", "
+          ", "
       }
       str = str.slice(0, -2) + "; "
     }
@@ -141,12 +141,12 @@ const displayAlt = (m, formatSpec, decimalFormat, mode = "plain", suffix = "") =
       const numArgs = m.value.plain.length
       for (let i = 0; i < numArgs; i++) {
         str += elementDisplay(m.value.plain[i], m.dtype, formatSpec, decimalFormat, mode) +
-           suffix + ((i < numArgs - 1) ? argSep : "")
+           ((i < numArgs - 1) ? argSep : "")
       }
     } else {
       const numArgs = m.value.length
       for (let i = 0; i < numArgs; i++) {
-        str += elementDisplay(m.value[i], m.dtype, formatSpec, decimalFormat, mode) + suffix +
+        str += elementDisplay(m.value[i], m.dtype, formatSpec, decimalFormat, mode) +
                ((i < numArgs - 1) ? argSep : "")
       }
     }

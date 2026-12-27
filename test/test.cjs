@@ -1459,6 +1459,56 @@ dateFormat: d mmm yyyy
   }
 }
 
+// A percent sign that the author wrote after a display selector is saved after the
+// brackets, as any other unit would be. So it survives when the file is re-opened.
+// A percent sign from a format statement is written inside the brackets.
+const savedPercentTests = [
+  // format, entry, expected prefix, expected saved calculation
+  ["h3", "y = 1/3 = ?? %", "??", "y = 1/3 = 〔33.3〕 %"],
+  ["h3", "y = 1/3 = ??%", "??", "y = 1/3 = 〔33.3〕%"],
+  ["h3", "y = 1/3 = ? %", "?", "y = 1/3 = 〔33.3〕 %"],
+  ["h3", "y = 1/3 = %% %", "%%", "y = 1/3 = 〔33.3〕 %"],
+  ["h3", "y = 1/3 = %%%", "%%", "y = 1/3 = 〔33.3〕%"],
+  ["h3", "y = 1/3 = %\\%", "%", "y = 1/3 = 〔33.3〕%"],
+  ["h3", "y = 1/3 = @%", "@", "y = 1/3 = 〔33.3〕%"],
+  ["h3", "y = 1/3 = @@ %", "@@", "y = 1/3 = 〔33.3〕 %"],
+  ["h3", "y = [1/3, 2/3] = ? %", "?", "y = [1/3, 2/3] = 〔[33.3, 66.7]〕 %"],
+  ["h3", "y = (1/3, 1; 2/3, 2) = ? %", "?", "y = (1/3, 1; 2/3, 2) = 〔(33.3, 100; 66.7, 200)〕 %"],
+  ["h3", 'y = labeledMatrix([0.5, 1], ["a", "b"]) = ? %', "?",
+    'y = labeledMatrix([0.5, 1], ["a", "b"]) = 〔(: "", "a", "b"; "", 50, 100 :)〕 %'],
+  ["h3", "y = 1/0 = ?? %", "??", "y = 1/0 = 〔Error. Divide by zero.〕 %"],
+  ["h3", "y = 1/3 = %%", "%%", "y = 1/3 = 〔0.333〕"],
+  ["%1", "y = 1/3 = ??", "??", "y = 1/3 = 〔33.3%〕"]
+]
+
+const testSavedPercents = async() => {
+  console.log("\nNow testing saved percentages…")
+  console.log("")
+  const head = "---------------\ndecimalFormat: 1,000,000.\ndateFormat: yyyy-mm-dd\n" +
+    "---------------\n\n"
+  for (const [format, entry, prefix, saved] of savedPercentTests) {
+    for (const isDisplay of [false, true]) {
+      const calc = (selector, str) => isDisplay
+        ? "¢¢" + selector + " " + str + " ¢¢"
+        : "¢" + selector + "` " + str + " `"
+      const expected = calc(prefix, saved)
+      let md = head + "¢` format = \"" + format + "\" `\n\n" + calc("", entry) + "\n"
+      for (const pass of ["saved", "re-opened"]) {
+        numTests += 1
+        md = await hurmet.updateAndSave(md)
+        // The saved file wraps long lines. Compare without the line breaks.
+        if (!md.replace(/ *\n */g, " ").includes(expected)) {
+          numErrors += 1
+          console.log("percent, " + pass + ": " + entry)
+          console.log("expected: " + expected)
+          console.log("actual output:\n" + md)
+          console.log("")
+        }
+      }
+    }
+  }
+}
+
 // Hurmet never writes a saved result 〔…〕 in a calculation without a display selector
 // prefix. If it finds one, the document was edited after Hurmet saved it. So stop.
 const testInvalidResults = async() => {
@@ -1672,7 +1722,7 @@ const testSketches = async() => {
   check("caption hurmet2html", capHtmlRegEx.test(await hurmet.hurmet2html(capMd)), true)
 }
 
-testSavedResults().then(testInvalidResults).then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
+testSavedResults().then(testSavedPercents).then(testInvalidResults).then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
   console.log("Done.")
   console.log("Number of tests =  " + numTests)
   console.log("Number of errors = " + numErrors)

@@ -594,6 +594,8 @@ const linkIndex = marks => {
 const resultRegEx = /〔[^〕]*〕/
 // A display selector at the end of a statement, as compile.js reads one.
 const endingSelectorRegEx = /^(?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,3}|!{1,2})[^=!(?@!{})]*$/
+// A percent sign after a saved result, as in 〔33.3〕 %, is a unit, not a display selector.
+const percentResultRegEx = /〔[^〕]*〕(\s*)\\?%$/
 
 const entryFromSaved = (entry, prefix) => {
   // Restore a saved calculation's entry. A saved result 〔…〕 marks where the display
@@ -601,6 +603,12 @@ const entryFromSaved = (entry, prefix) => {
   if (entry.slice(0, 1) === "@") {
     // @test. The result is written after the expression. Just drop it.
     return entry.replace(resultRegEx, "").trim()
+  }
+  const percentMatch = percentResultRegEx.exec(entry)
+  if (percentMatch) {
+    // After a % selector, the percent unit is escaped, since %% is a different selector.
+    const unit = prefix === "%" ? "\\%" : "%"
+    return entry.slice(0, percentMatch.index) + prefix + percentMatch[1] + unit
   }
   // If the statement also ends with a display selector, use that one and disregard
   // the prefix. E.g., ¢?` y = 2 L = ?? m 〔6〕 ` becomes y = 2 L = ?? m

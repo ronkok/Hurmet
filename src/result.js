@@ -139,8 +139,7 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
         : result
       resultDisplay = Matrix.display(matrix, formatSpec, decimalFormat)
       altResultDisplay = Matrix.displayAlt(matrix, formatSpec, decimalFormat)
-      mdResultDisplay = Matrix.displayAlt(matrix, formatSpec, decimalFormat, "literal",
-        isPercent ? "%" : "")
+      mdResultDisplay = Matrix.displayAlt(matrix, formatSpec, decimalFormat, "literal")
       if (isPercent) {
         resultDisplay += "\\%"
         altResultDisplay += "%"
@@ -162,6 +161,9 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
         showPercent ? "\\%" : "")
       altResultDisplay = LabeledMatrix.displayAlt(value, formatSpec, decimalFormat,
         showPercent ? "%" : "")
+      if (showPercent) {
+        mdResultDisplay = LabeledMatrix.displayAlt(value, formatSpec, decimalFormat)
+      }
 
     } else if (result.dtype === dt.DATAFRAME) {
       if (numNames > 1 && numNames !== result.value.data.length) {
@@ -242,7 +244,7 @@ export const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAw
         const value = isPercent ? times100(result.value) : result.value
         const pct = isPercent ? "%" : ""
         altResultDisplay = format(value, formatSpec, decimalFormat, "plain") + pct
-        mdResultDisplay = format(value, formatSpec, decimalFormat, "literal") + pct
+        mdResultDisplay = format(value, formatSpec, decimalFormat, "literal")
       }
 
     } else if (result.dtype === dt.IMAGE) {
@@ -308,7 +310,8 @@ export const writeSavedResult = (stmt, savedResult) => {
     stmt.md = stmt.alt.slice(0, pos) + `〔${savedResult}〕`
         + stmt.alt.slice(pos + stmt.displaySelector.length)
   }
-  if (stmt.md) { stmt.md = stmt.md.replace(percentRegEx, "") }
+  // A % written by the author is saved after the result, as any other unit would be.
+  if (stmt.md) { stmt.md = stmt.md.replace("\\⦂", "%") }
 }
 
 const testValue = oprnd => {
