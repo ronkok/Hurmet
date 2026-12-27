@@ -566,6 +566,7 @@ export const nodes = {
       alt: {default: ""}, //              The string I render when in draft mode.
       md:  {default: null}, //            The Markdown string in the saved document
       displaySelector: {default: ""}, //  Display selector: (??|?|%%|%|@@|@|!!|!)
+      formatSpec: {default: ""}, //       Local rounding spec, as in the f2 of ??f2
       rpn: {default: null}, //            RPN from parser.js, for calculation.
       dependencies: {default: []}, //     For use in avoiding unnecesary calculations
       inDraftMode: {default: false},

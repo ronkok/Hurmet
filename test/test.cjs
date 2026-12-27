@@ -1509,6 +1509,90 @@ const testSavedPercents = async() => {
   }
 }
 
+// A local rounding spec, as in ??f2 or ?r3, is written directly after a display selector.
+// It rounds one result and is saved in the prefix, as in ¢??f2`…`.
+const localRoundingTests = [
+  // entry, expected prefix, expected saved calculation. The document format is h3.
+  ["y = L/3 = ??f2 ft", "??f2", "y = L/3 = 〔3.33〕 ft"],
+  ["y = L/3 = ??f4 ft", "??f4", "y = L/3 = 〔3.3333〕 ft"],
+  ["y = 1/3 = ?r5", "?r5", "y = 1/3 = 〔0.33333〕"],
+  ["y = 1/3 = %f1", "%f1", "y = 1/3 = 〔0.3〕"],
+  ["y = L/3 = %%f1 ft", "%%f1", "y = L/3 = 〔3.3〕 ft"],
+  ["y = 1/3 = @f2", "@f2", "y = 1/3 = 〔0.33〕"],
+  ["y = L/3 = @@r2 ft", "@@r2", "y = L/3 = 〔3.3〕 ft"],
+  ["1/3 = ?f2", "?f2", "1/3 = 〔0.33〕"],
+  ["y = 1/3 = ?f10", "?f10", "y = 1/3 = 〔0.3333333333〕"],
+  ["y = 65809 = ?r3", "?r3", "y = 65809 = 〔65800〕"],
+  ["y = 65809 = ?f0", "?f0", "y = 65809 = 〔65809〕"],
+  ["y = 1/3 = $?f2", "?f2", "y = 1/3 = $〔0.33〕"],
+  ["y = [1/3, 2/3] = ?f1", "?f1", "y = [1/3, 2/3] = 〔[0.3, 0.7]〕"],
+  ["y = 1/0 = ?f2", "?f2", "y = 1/0 = 〔Error. Divide by zero.〕"],
+  // With a percent unit
+  ["y = 1/3 = ??f0 %", "??f0", "y = 1/3 = 〔33〕 %"],
+  ["y = 1/3 = ?f2%", "?f2", "y = 1/3 = 〔33.33〕%"],
+  ["y = 1/3 = %f2%", "%f2", "y = 1/3 = 〔33.33〕%"],
+  ["y = 1/3 = %f2\\%", "%f2", "y = 1/3 = 〔33.33〕%"],
+  ["y = 1/3 = %%f2 %", "%%f2", "y = 1/3 = 〔33.33〕 %"],
+  ["y = 1/3 = @f2 %", "@f2", "y = 1/3 = 〔33.33〕 %"],
+  // Not local rounding specs
+  ["y = L/3 = ??ft", "??", "y = L/3 = 〔3.33〕ft"],
+  ["y = 7200 'sec2' = ??h2", "??", "y = 7200 'sec2' = 〔0.000556〕h2"],
+  ["y = 7200 'rad/s' = ??rad/s", "??", "y = 7200 'rad/s' = 〔7200〕rad/s"],
+  ["y = f2%", "", "y = f2%"],
+  ["y = f2!", "", "y = f2!"],
+  // Too many significant digits. The entry is saved as is.
+  ["y = 1/3 = ?r20", "", "y = 1/3 = ?r20"]
+]
+
+const testLocalRounding = async() => {
+  console.log("\nNow testing local rounding specs…")
+  console.log("")
+  const check = (label, output, expected) => {
+    numTests += 1
+    // The saved file wraps long lines. Compare without the line breaks.
+    if (!output.replace(/ *\n */g, " ").includes(expected)) {
+      numErrors += 1
+      console.log("local rounding test: " + label)
+      console.log("expected: " + expected)
+      console.log("actual output:\n" + output)
+      console.log("")
+    }
+  }
+  const head = "---------------\ndecimalFormat: 1,000,000.\ndateFormat: yyyy-mm-dd\n" +
+    "---------------\n\n"
+  const calc = (selector, str) => "¢" + selector + "` " + str + " `"
+  const display = (selector, str) => "¢¢" + selector + " " + str + " ¢¢"
+  const preamble = head + calc("", 'format = "h3"') + "\n\n" + calc("", "L = 10 'ft'") + "\n\n"
+
+  for (const [entry, prefix, saved] of localRoundingTests) {
+    for (const write of [calc, display]) {
+      let md = preamble + write("", entry) + "\n"
+      for (const pass of ["saved", "re-opened"]) {
+        md = await hurmet.updateAndSave(md)
+        check(pass + ": " + entry, md, write(prefix, saved))
+      }
+    }
+  }
+
+  // The next statement resumes the document's rounding, and its value is not rounded.
+  const next = await hurmet.updateAndSave(preamble + calc("", "y = 1000/7 = ?f1") + "\n\n" +
+    calc("", "z = 7 y = ?") + "\n\n" + calc("", "w = 1000/7 = ?") + "\n")
+  check("local", next, "y = 1000/7 = 〔142.9〕")
+  check("value is not rounded", next, "z = 7 y = 〔1000〕")
+  check("next statement", next, "w = 1000/7 = 〔143〕")
+
+  // If a selector is also at the end, use that one and disregard the prefix.
+  const both = await hurmet.updateAndSave(preamble +
+    calc("?r5", "y = L/3 = ??f1 ft 〔9〕") + "\n")
+  check("both", both, calc("??f1", "y = L/3 = 〔3.3〕 ft"))
+
+  // The TeX and the plain text omit the spec.
+  const vars = { format: { value: "h3" } }
+  check("TeX", hurmet.calculate("1000/7 = ?f1", vars), "= 142.9")
+  check("plain text", hurmet.calculate("1000/7 = ?f1", vars, true) + "|", "= 142.9|")
+  check("bad precision", hurmet.calculate("1000/7 = ?r20", vars), "between 1 and 15")
+}
+
 // Hurmet never writes a saved result 〔…〕 in a calculation without a display selector
 // prefix. If it finds one, the document was edited after Hurmet saved it. So stop.
 const testInvalidResults = async() => {
@@ -1722,7 +1806,7 @@ const testSketches = async() => {
   check("caption hurmet2html", capHtmlRegEx.test(await hurmet.hurmet2html(capMd)), true)
 }
 
-testSavedResults().then(testSavedPercents).then(testInvalidResults).then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
+testSavedResults().then(testSavedPercents).then(testLocalRounding).then(testInvalidResults).then(testImport).then(testDrawingHtml).then(testLabeledMatrixRender).then(testSketches).then(() => {
   console.log("Done.")
   console.log("Number of tests =  " + numTests)
   console.log("Number of errors = " + numErrors)

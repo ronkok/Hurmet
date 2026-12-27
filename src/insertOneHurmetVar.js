@@ -9,7 +9,11 @@ import { errorOprnd } from "./error"
 export function insertOneHurmetVar(hurmetVars, attrs, changedVars, decimalFormat) {
   // hurmetVars is a key:value store of variable names and attributes.
   // This function is called to insert an assignment into hurmetVars.
-  const formatSpec = hurmetVars.format ? hurmetVars.format.value : "h15"
+  const formatSpec = attrs.formatSpec
+    ? attrs.formatSpec // a local rounding spec
+    : hurmetVars.format
+    ? hurmetVars.format.value
+    : "h15"
 
   if (!Array.isArray(attrs.name)) {
     if (attrs.name === "importedParameters") {

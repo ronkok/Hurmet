@@ -345,7 +345,10 @@ const hurmetNodes =  {
           state.write(`![${defIndex}][]`)
         }
       } else if (state.withResults) {
-        const displaySelector = node.attrs.md ? node.attrs.displaySelector : ""
+        // Include the local rounding spec, if any, as in ¢??f2`…`
+        const displaySelector = node.attrs.md
+          ? node.attrs.displaySelector + node.attrs.formatSpec
+          : ""
         let md = node.attrs.md ? node.attrs.md : entry
         if (node.attrs.displayMode) {
           state.write("¢¢" + displaySelector + " " + md + " ¢¢")

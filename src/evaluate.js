@@ -2348,7 +2348,9 @@ export const evaluate = (
     ;[stmt, result] = conditionResult(stmt, oprnd, isUnitAware)
     if (stmt.error) { return stmt }
     const assert = vars.assert ? vars.assert : null
-    stmt = formatResult(stmt, result, formatSpec, formats, assert, isUnitAware)
+    // A local rounding spec, as in ??f2, takes precedence over a format statement.
+    stmt = formatResult(stmt, result, stmt.formatSpec || formatSpec, formats, assert,
+                        isUnitAware)
   }
   return stmt
 }

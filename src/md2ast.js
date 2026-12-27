@@ -600,6 +600,7 @@ const percentResultRegEx = /〔[^〕]*〕(\s*)\\?%$/
 const entryFromSaved = (entry, prefix) => {
   // Restore a saved calculation's entry. A saved result 〔…〕 marks where the display
   // selector belongs. The prefix, as in ¢??`…`, tells which selector that is.
+  // The prefix may include a local rounding spec, as in ¢??f2`…`.
   if (entry.slice(0, 1) === "@") {
     // @test. The result is written after the expression. Just drop it.
     return entry.replace(resultRegEx, "").trim()
@@ -1038,7 +1039,7 @@ rules.set("code", {
 });
 rules.set("calculation", {
   isLeaf: true,
-  match: anyScopeRegex(/^(?:¢(\?\?|\?|%%|%|@@|@)?(`+)([\s\S]*?[^`])\2(?!`)|¢¢(\?\?|\?|%%|%|@@|@)?\n?((?:\\[\s\S]|[^\\])+?)\n?¢¢)/),
+  match: anyScopeRegex(/^(?:¢((?:\?\?|\?|%%|%|@@|@)(?:[fr]\d+)?)?(`+)([\s\S]*?[^`])\2(?!`)|¢¢((?:\?\?|\?|%%|%|@@|@)(?:[fr]\d+)?)?\n?((?:\\[\s\S]|[^\\])+?)\n?¢¢)/),
   parse: function(capture, state) {
     if (state.invalidResults && !(capture[1] || capture[4]) &&
         resultRegEx.test((capture[3] || capture[5]).replace(/"[^"]*"/g, '""'))) {

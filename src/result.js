@@ -299,9 +299,11 @@ export const writeSavedResult = (stmt, savedResult) => {
     if (testRegEx.test(stmt.entry)) {
       stmt.md = stmt.entry + ` 〔${savedResult}〕`
     } else {
-      const pos = stmt.entry.lastIndexOf(stmt.displaySelector)
+      // The entry may contain a local rounding spec. It is saved in the prefix, not here.
+      const selector = stmt.displaySelector + (stmt.formatSpec || "")
+      const pos = stmt.entry.lastIndexOf(selector)
       stmt.md = stmt.entry.slice(0, pos) + `〔${savedResult}〕`
-          + stmt.entry.slice(pos + stmt.displaySelector.length)
+          + stmt.entry.slice(pos + selector.length)
     }
   } else if (template.indexOf("?") > -1 || template.indexOf("%") > -1) {
     const ch = template.indexOf("?") > -1 ? "?" : "%"

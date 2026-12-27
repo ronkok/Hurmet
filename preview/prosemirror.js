@@ -20107,9 +20107,9 @@ const display$3 = (m, formatSpec, decimalFormat) => {
   return str
 };
 
-const displayAlt$3 = (m, formatSpec, decimalFormat, mode = "plain", suffix = "") => {
+const displayAlt$3 = (m, formatSpec, decimalFormat, mode = "plain") => {
   // Plain text for screen display, or, if mode is "literal", a valid Hurmet matrix
-  // literal for a saved file. suffix, e.g. "%", is appended to each element.
+  // literal for a saved file.
   let str = "";
   if (m.dtype & dt.MATRIX) {
     str += "(";
@@ -20118,7 +20118,7 @@ const displayAlt$3 = (m, formatSpec, decimalFormat, mode = "plain", suffix = "")
     for (let i = 0; i < numRows; i++) {
       for (let j = 0; j < numCols; j++) {
         str += elementDisplay(m.value[i][j], m.dtype, formatSpec, decimalFormat, mode) +
-          suffix + ", ";
+          ", ";
       }
       str = str.slice(0, -2) + "; ";
     }
@@ -20131,12 +20131,12 @@ const displayAlt$3 = (m, formatSpec, decimalFormat, mode = "plain", suffix = "")
       const numArgs = m.value.plain.length;
       for (let i = 0; i < numArgs; i++) {
         str += elementDisplay(m.value.plain[i], m.dtype, formatSpec, decimalFormat, mode) +
-           suffix + ((i < numArgs - 1) ? argSep : "");
+           ((i < numArgs - 1) ? argSep : "");
       }
     } else {
       const numArgs = m.value.length;
       for (let i = 0; i < numArgs; i++) {
-        str += elementDisplay(m.value[i], m.dtype, formatSpec, decimalFormat, mode) + suffix +
+        str += elementDisplay(m.value[i], m.dtype, formatSpec, decimalFormat, mode) +
                ((i < numArgs - 1) ? argSep : "");
       }
     }
@@ -24796,13 +24796,22 @@ const linkIndex = marks => {
 const resultRegEx = /〔[^〕]*〕/;
 // A display selector at the end of a statement, as compile.js reads one.
 const endingSelectorRegEx = /^(?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,3}|!{1,2})[^=!(?@!{})]*$/;
+// A percent sign after a saved result, as in 〔33.3〕 %, is a unit, not a display selector.
+const percentResultRegEx = /〔[^〕]*〕(\s*)\\?%$/;
 
 const entryFromSaved = (entry, prefix) => {
   // Restore a saved calculation's entry. A saved result 〔…〕 marks where the display
   // selector belongs. The prefix, as in ¢??`…`, tells which selector that is.
+  // The prefix may include a local rounding spec, as in ¢??f2`…`.
   if (entry.slice(0, 1) === "@") {
     // @test. The result is written after the expression. Just drop it.
     return entry.replace(resultRegEx, "").trim()
+  }
+  const percentMatch = percentResultRegEx.exec(entry);
+  if (percentMatch) {
+    // After a % selector, the percent unit is escaped, since %% is a different selector.
+    const unit = prefix === "%" ? "\\%" : "%";
+    return entry.slice(0, percentMatch.index) + prefix + percentMatch[1] + unit
   }
   // If the statement also ends with a display selector, use that one and disregard
   // the prefix. E.g., ¢?` y = 2 L = ?? m 〔6〕 ` becomes y = 2 L = ?? m
@@ -25232,7 +25241,7 @@ rules.set("code", {
 });
 rules.set("calculation", {
   isLeaf: true,
-  match: anyScopeRegex(/^(?:¢(\?\?|\?|%%|%|@@|@)?(`+)([\s\S]*?[^`])\2(?!`)|¢¢(\?\?|\?|%%|%|@@|@)?\n?((?:\\[\s\S]|[^\\])+?)\n?¢¢)/),
+  match: anyScopeRegex(/^(?:¢((?:\?\?|\?|%%|%|@@|@)(?:[fr]\d+)?)?(`+)([\s\S]*?[^`])\2(?!`)|¢¢((?:\?\?|\?|%%|%|@@|@)(?:[fr]\d+)?)?\n?((?:\\[\s\S]|[^\\])+?)\n?¢¢)/),
   parse: function(capture, state) {
     if (state.invalidResults && !(capture[1] || capture[4]) &&
         resultRegEx.test((capture[3] || capture[5]).replace(/"[^"]*"/g, '""'))) {
@@ -25644,7 +25653,11 @@ const md2ast = (md, inHtml = false) => {
 function insertOneHurmetVar(hurmetVars, attrs, changedVars, decimalFormat) {
   // hurmetVars is a key:value store of variable names and attributes.
   // This function is called to insert an assignment into hurmetVars.
-  const formatSpec = hurmetVars.format ? hurmetVars.format.value : "h15";
+  const formatSpec = attrs.formatSpec
+    ? attrs.formatSpec // a local rounding spec
+    : hurmetVars.format
+    ? hurmetVars.format.value
+    : "h15";
 
   if (!Array.isArray(attrs.name)) {
     if (attrs.name === "importedParameters") {
@@ -28951,8 +28964,7 @@ const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAware) =>
         : result;
       resultDisplay = Matrix.display(matrix, formatSpec, decimalFormat);
       altResultDisplay = Matrix.displayAlt(matrix, formatSpec, decimalFormat);
-      mdResultDisplay = Matrix.displayAlt(matrix, formatSpec, decimalFormat, "literal",
-        isPercent ? "%" : "");
+      mdResultDisplay = Matrix.displayAlt(matrix, formatSpec, decimalFormat, "literal");
       if (isPercent) {
         resultDisplay += "\\%";
         altResultDisplay += "%";
@@ -28974,6 +28986,9 @@ const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAware) =>
         showPercent ? "\\%" : "");
       altResultDisplay = LabeledMatrix.displayAlt(value, formatSpec, decimalFormat,
         showPercent ? "%" : "");
+      if (showPercent) {
+        mdResultDisplay = LabeledMatrix.displayAlt(value, formatSpec, decimalFormat);
+      }
 
     } else if (result.dtype === dt.DATAFRAME) {
       if (numNames > 1 && numNames !== result.value.data.length) {
@@ -29054,7 +29069,7 @@ const formatResult = (stmt, result, formatSpec, formats, assert, isUnitAware) =>
         const value = isPercent ? times100(result.value) : result.value;
         const pct = isPercent ? "%" : "";
         altResultDisplay = format(value, formatSpec, decimalFormat, "plain") + pct;
-        mdResultDisplay = format(value, formatSpec, decimalFormat, "literal") + pct;
+        mdResultDisplay = format(value, formatSpec, decimalFormat, "literal");
       }
 
     } else if (result.dtype === dt.IMAGE) {
@@ -29109,9 +29124,11 @@ const writeSavedResult = (stmt, savedResult) => {
     if (testRegEx$1.test(stmt.entry)) {
       stmt.md = stmt.entry + ` 〔${savedResult}〕`;
     } else {
-      const pos = stmt.entry.lastIndexOf(stmt.displaySelector);
+      // The entry may contain a local rounding spec. It is saved in the prefix, not here.
+      const selector = stmt.displaySelector + (stmt.formatSpec || "");
+      const pos = stmt.entry.lastIndexOf(selector);
       stmt.md = stmt.entry.slice(0, pos) + `〔${savedResult}〕`
-          + stmt.entry.slice(pos + stmt.displaySelector.length);
+          + stmt.entry.slice(pos + selector.length);
     }
   } else if (template.indexOf("?") > -1 || template.indexOf("%") > -1) {
     const ch = template.indexOf("?") > -1 ? "?" : "%";
@@ -29120,7 +29137,8 @@ const writeSavedResult = (stmt, savedResult) => {
     stmt.md = stmt.alt.slice(0, pos) + `〔${savedResult}〕`
         + stmt.alt.slice(pos + stmt.displaySelector.length);
   }
-  if (stmt.md) { stmt.md = stmt.md.replace(percentRegEx, ""); }
+  // A % written by the author is saved after the result, as any other unit would be.
+  if (stmt.md) { stmt.md = stmt.md.replace("\\⦂", "%"); }
 };
 
 const testValue = oprnd => {
@@ -36394,7 +36412,9 @@ const evaluate = (
     ;[stmt, result] = conditionResult(stmt, oprnd, isUnitAware);
     if (stmt.error) { return stmt }
     const assert = vars.assert ? vars.assert : null;
-    stmt = formatResult(stmt, result, formatSpec, formats, assert, isUnitAware);
+    // A local rounding spec, as in ??f2, takes precedence over a format statement.
+    stmt = formatResult(stmt, result, stmt.formatSpec || formatSpec, formats, assert,
+                        isUnitAware);
   }
   return stmt
 };
@@ -36981,6 +37001,9 @@ const scanAssignment = (lines, formats, iStart) => {
 const containsOperator = /[+\-×·*∘⌧/^%‰&√!¡|‖&=<>≟≠≤≥∈∉⋐∧∨⊻¬]|\xa0(function|mod|\\atop|root|sum|abs|cos|sin|tan|acos|asin|atan|sec|csc|cot|asec|acsc|acot|exp|log|ln|log10|log2|cosh|sinh|tanh|sech|csch|coth|acosh|asinh|atanh|asech|acsch|acoth|gamma|Γ|lgamma|logΓ|lfact|cosd|sind|tand|acosd|asind|atand|secd|cscd|cotd|asecd|acscd|acotd|real|imag|angle|Char|round|sqrt|sign|\?{}|%|⎾⏋|⎿⏌|\[\]|\(\))\xa0/;
 const mustDoCalculation = /^(?:``.+``|(?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,3}|!{1,2})[^=!(?@!{})]*)$/;
 const percentOperatorRegEx = /((?:\?{1,2}|@{1,2}|%%|!{1,2}) *)%/;
+// A local rounding spec, as in ??f2 or ?r3, is written directly after a display selector.
+// It applies to one statement. Only types f and r are recognized; h is a unit (hour).
+const localSpecRegEx = /^((?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,2}))([fr]\d+)(?=\s|\\?%|$)/;
 const assignDataFrameRegEx = /^[^=]+=\s*``[\s\S]+``\s*$/;
 const currencyRegEx = /^[$£¥\u20A0-\u20CF]/;
 // eslint-disable-next-line max-len
@@ -37006,6 +37029,7 @@ const compile = (
   let suppressResultDisplay = false;
   let displayResultOnly = false;
   let omitEcho = false;
+  let formatSpec = "";
   let mustAlign = false;
   let posOfFirstEquals = 0;
   let expression = "";
@@ -37083,6 +37107,25 @@ const compile = (
       // input has form:  mainStr = something [?@%!] something
       // The [?@%!] signals that the author wants a calculation done.
       isCalc = true;
+
+      const localSpec = localSpecRegEx.exec(trailStr);
+      if (localSpec) {
+        // Save the local rounding spec and remove it from trailStr.
+        formatSpec = localSpec[2];
+        const [, , dtype, message] = validateFormatSpec(formatSpec);
+        if (dtype === dt.ERROR) {
+          return {
+            entry: str,
+            tex: parse$1(mainStr, formats) + " = \\textcolor{firebrick}{" + message + "}",
+            alt: mainStr + " = " + message.replace(/^\\text\{|\}$/g, ""),
+            error: true,
+            dtype
+          }
+        }
+        // After a rounding spec, a % is always a unit, not part of a display selector.
+        trailStr = localSpec[1] +
+          trailStr.slice(localSpec[0].length).replace(/^(\s*)\\?%/, "$1\\⦂");
+      }
 
       // A ! tells us to calculate and save the result, but to NOT display the result.
       suppressResultDisplay = trailStr.indexOf("!") > -1;
@@ -37286,6 +37329,7 @@ const compile = (
   if (isCalc) {
     attrs.resulttemplate = resultDisplay;
     attrs.altresulttemplate = trailStr;
+    if (formatSpec) { attrs.formatSpec = formatSpec; }
   } else {
     attrs.tex = eqn;
     attrs.alt = altEqn;
@@ -53937,6 +53981,7 @@ const nodes = {
       alt: {default: ""}, //              The string I render when in draft mode.
       md:  {default: null}, //            The Markdown string in the saved document
       displaySelector: {default: ""}, //  Display selector: (??|?|%%|%|@@|@|!!|!)
+      formatSpec: {default: ""}, //       Local rounding spec, as in the f2 of ??f2
       rpn: {default: null}, //            RPN from parser.js, for calculation.
       dependencies: {default: []}, //     For use in avoiding unnecesary calculations
       inDraftMode: {default: false},
@@ -55074,7 +55119,10 @@ const hurmetNodes =  {
           state.write(`![${defIndex}][]`);
         }
       } else if (state.withResults) {
-        const displaySelector = node.attrs.md ? node.attrs.displaySelector : "";
+        // Include the local rounding spec, if any, as in ¢??f2`…`
+        const displaySelector = node.attrs.md
+          ? node.attrs.displaySelector + node.attrs.formatSpec
+          : "";
         let md = node.attrs.md ? node.attrs.md : entry;
         if (node.attrs.displayMode) {
           state.write("¢¢" + displaySelector + " " + md + " ¢¢");

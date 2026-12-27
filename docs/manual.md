@@ -2147,6 +2147,10 @@ significant digits, I suggest one of these statements:
 your client freaks out because integer values have been rounded and look “wrong”,
 the `"h3"` format will round only the fractional part of a number.
 
+To round just one result differently, write an “f” or “r” specification directly after
+the display selector, with no space between them. For example, `x = 2/3 = ??f4` will
+display 0.6667. Results after it go back to the format statement’s rounding.
+
 That was the short explanation. Now the long one. The rounding format
 specification string must take the form: "**TN∠**", where:
 
@@ -2232,6 +2236,9 @@ Let _N_ be the number of digits specified. Then:
 Numeric result display types **f** and **%** can be set to any non-negative
 integer. The significant digit display types are limited to no more than 15
 significant digits.
+
+Local rounding specs, as in `x = 2/3 = ??f4` recoginize only the `f` and `r`
+rounding types. Other types of rounding must be specified in `format` statements.
 
 ## Tests
 

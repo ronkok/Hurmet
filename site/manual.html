@@ -7,7 +7,7 @@
    <link rel="manifest" href="/app.webmanifest">
    <link rel="icon" href="/images/favicon.svg">
    <link rel="stylesheet" href="/docStyles.min.css">
-   <script>globalThis.currencyRates = {"USD":"1.0704","JPY":"173.42","CZK":"24.519","DKK":"7.4758","GBP":"0.83885","HUF":"367.48","PLN":"4.4683","RON":"5.3471","SEK":"11.3685","CHF":"0.9326","ISK":"136.60","NOK":"10.8365","TRY":"54.8929","AUD":"1.6723","BRL":"6.1585","CAD":"1.5461","CNY":"7.1843","HKD":"8.3858","IDR":"19708.26","ILS":"3.6166","INR":"98.5785","KRW":"1446.65","MXN":"21.2630","MYR":"4.4753","NZD":"2.0058","PHP":"68.544","SGD":"1.3944","THB":"36.383","ZAR":"18.9176","EUR":"1.0"}</script>
+   <script>globalThis.currencyRates = {"USD":"1.0695","JPY":"173.21","CZK":"24.493","DKK":"7.4748","GBP":"0.83718","HUF":"365.58","PLN":"4.4243","RON":"5.3489","SEK":"11.2380","CHF":"0.9249","ISK":"135.80","NOK":"10.6640","TRY":"55.1905","AUD":"1.6412","BRL":"6.0418","CAD":"1.5362","CNY":"7.1433","HKD":"8.3825","IDR":"19709.66","ILS":"3.5323","INR":"99.3505","KRW":"1427.52","MXN":"21.3220","MYR":"4.4481","NZD":"1.9855","PHP":"68.560","SGD":"1.3894","THB":"36.267","ZAR":"18.9841","EUR":"1.0"}</script>
 </head>
 <body>
 <main>
@@ -884,6 +884,7 @@ ${w_dead}	30	40`` &#x27;lbf/ft&#x27; = %% lbf/ft</code></pre><p>Note that you mu
 <p>That statement specifies a fixed decimal format. Results after it will display exactly two digits after the decimal. If you would rather specify the number of significant digits, I suggest one of these statements:</p>
 <p><code>format = &quot;r3&quot;</code><br><code>format = &quot;h3&quot;</code></p>
 <p><code>&quot;r3&quot;</code> will display a result rounded to exactly three significant digits. If your client freaks out because integer values have been rounded and look “wrong”, the <code>&quot;h3&quot;</code> format will round only the fractional part of a number.</p>
+<p>To round just one result differently, write an “f” or “r” specification directly after the display selector, with no space between them. For example, <code>x = 2/3 = ??f4</code> will display 0.6667. Results after it go back to the format statement’s rounding.</p>
 <p>That was the short explanation. Now the long one. The rounding format specification string must take the form: &quot;<strong>TN∠</strong>&quot;, where:</p>
 <table class="c1c c4c"><tr><th>Specification<br>Letter</th>
 <th>Description</th>
@@ -925,6 +926,7 @@ ${w_dead}	30	40`` &#x27;lbf/ft&#x27; = %% lbf/ft</code></pre><p>Note that you mu
 <tr><td>h3∠</td><td>3.61∠0.983</td></tr>
 <tr><td>h3°</td><td>3.61∠56.3°</td></tr></table>
 <p>Numeric result display types <strong>f</strong> and <strong>%</strong> can be set to any non-negative integer. The significant digit display types are limited to no more than 15 significant digits.</p>
+<p>Local rounding specs, as in <code>x = 2/3 = ??f4</code> recoginize only the <code>f</code> and <code>r</code> rounding types. Other types of rounding must be specified in <code>format</code> statements.</p>
 <h2 id='tests'>Tests</h2>
 <p>Hurmet test statements will send an error message if a criterion is not met.  For example, if you assign numeric values to two variables and then write:</p>
 <div class="indented"><p><code>@test P_u ≤ ϕR_n</code></p></div>

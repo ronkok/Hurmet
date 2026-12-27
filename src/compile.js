@@ -2,6 +2,7 @@
 import { dt, allZeros } from "./constants"
 import { isValidIdentifier, checkForNumericSubscript } from "./utils"
 import { valueFromLiteral } from "./literal"
+import { validateFormatSpec } from "./format"
 import { functionRegEx, drawRegEx, moduleRegEx, scanModule } from "./module"
 import { unitFromUnitName } from "./units"
 
@@ -36,6 +37,9 @@ import { unitFromUnitName } from "./units"
 const containsOperator = /[+\-×·*∘⌧/^%‰&√!¡|‖&=<>≟≠≤≥∈∉⋐∧∨⊻¬]|\xa0(function|mod|\\atop|root|sum|abs|cos|sin|tan|acos|asin|atan|sec|csc|cot|asec|acsc|acot|exp|log|ln|log10|log2|cosh|sinh|tanh|sech|csch|coth|acosh|asinh|atanh|asech|acsch|acoth|gamma|Γ|lgamma|logΓ|lfact|cosd|sind|tand|acosd|asind|atand|secd|cscd|cotd|asecd|acscd|acotd|real|imag|angle|Char|round|sqrt|sign|\?{}|%|⎾⏋|⎿⏌|\[\]|\(\))\xa0/
 const mustDoCalculation = /^(?:``.+``|(?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,3}|!{1,2})[^=!(?@!{})]*)$/
 const percentOperatorRegEx = /((?:\?{1,2}|@{1,2}|%%|!{1,2}) *)%/
+// A local rounding spec, as in ??f2 or ?r3, is written directly after a display selector.
+// It applies to one statement. Only types f and r are recognized; h is a unit (hour).
+const localSpecRegEx = /^((?:[£¥\u20A0-\u20CF]|(?:[ACR]|HK|US)?\$)?(?:\?{1,2}|@{1,2}|%{1,2}))([fr]\d+)(?=\s|\\?%|$)/
 const assignDataFrameRegEx = /^[^=]+=\s*``[\s\S]+``\s*$/
 const currencyRegEx = /^[$£¥\u20A0-\u20CF]/
 // eslint-disable-next-line max-len
@@ -61,6 +65,7 @@ export const compile = (
   let suppressResultDisplay = false
   let displayResultOnly = false
   let omitEcho = false
+  let formatSpec = ""
   let mustAlign = false
   let posOfFirstEquals = 0
   let expression = ""
@@ -138,6 +143,25 @@ export const compile = (
       // input has form:  mainStr = something [?@%!] something
       // The [?@%!] signals that the author wants a calculation done.
       isCalc = true
+
+      const localSpec = localSpecRegEx.exec(trailStr)
+      if (localSpec) {
+        // Save the local rounding spec and remove it from trailStr.
+        formatSpec = localSpec[2]
+        const [, , dtype, message] = validateFormatSpec(formatSpec)
+        if (dtype === dt.ERROR) {
+          return {
+            entry: str,
+            tex: parse(mainStr, formats) + " = \\textcolor{firebrick}{" + message + "}",
+            alt: mainStr + " = " + message.replace(/^\\text\{|\}$/g, ""),
+            error: true,
+            dtype
+          }
+        }
+        // After a rounding spec, a % is always a unit, not part of a display selector.
+        trailStr = localSpec[1] +
+          trailStr.slice(localSpec[0].length).replace(/^(\s*)\\?%/, "$1\\⦂")
+      }
 
       // A ! tells us to calculate and save the result, but to NOT display the result.
       suppressResultDisplay = trailStr.indexOf("!") > -1
@@ -342,6 +366,7 @@ export const compile = (
   if (isCalc) {
     attrs.resulttemplate = resultDisplay
     attrs.altresulttemplate = trailStr
+    if (formatSpec) { attrs.formatSpec = formatSpec }
   } else {
     attrs.tex = eqn
     attrs.alt = altEqn
