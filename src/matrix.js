@@ -411,30 +411,14 @@ const operandFromTokenStack = (tokenStack, numRows, numCols) => {
 
   } else if (numRows === 1 || numCols === 1) {
     const numArgs = Math.max(numRows, numCols)
-    let array
-    let dtype = tokenStack[tokenStack.length - 1].dtype
-    if (numRows === 1 && (dtype & dt.COLUMNVECTOR)) {
-      // Matrix composed of column vectors appended side by side
-      dtype = dtype - dt.COLUMNVECTOR + dt.MATRIX
-      array = new Array(tokenStack[0].value.length)
-      for (let i = 0; i < tokenStack[0].value.length; i++) {
-        array[i] = []
-        for (let j = 0; j < numArgs; j++) {
-          const token = tokenStack[j].value[i];
-          if (token.unit && token.unit.isConverted) { return errorOprnd("UNIT_IN_MAT") }
-          array[i][j] = token
-        }
-      }
-      for (let i = 0; i < numArgs; i++) { tokenStack.pop() }
-    } else  {
-      // Vector
-      array = new Array(numArgs)
-      dtype += numRows === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR
-      for (let j = numArgs - 1; j >= 0; j--) {
-        const token = tokenStack.pop()
-        if (token.unit && token.unit.isConverted) { return errorOprnd("UNIT_IN_MAT") }
-        array[j] = token.value
-      }
+    // Vector
+    const array = new Array(numArgs)
+    const dtype = tokenStack[tokenStack.length - 1].dtype +
+      (numRows === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR)
+    for (let j = numArgs - 1; j >= 0; j--) {
+      const token = tokenStack.pop()
+      if (token.unit && token.unit.isConverted) { return errorOprnd("UNIT_IN_MAT") }
+      array[j] = token.value
     }
     Object.freeze((array))
     return Object.freeze({
@@ -469,8 +453,8 @@ const operandFromTokenStack = (tokenStack, numRows, numCols) => {
 const ones = (m, n) => {
   if (m === 1 || n === 1) {
     return {
-      value: new Array(n).fill(Rnl.one),
-      unit: allZeros,
+      value: new Array(Math.max(m, n)).fill(Rnl.one),
+      unit: { expos: allZeros },
       dtype: dt.RATIONAL + (m === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR)
     }
   } else {
@@ -490,8 +474,8 @@ const ones = (m, n) => {
 const zeros = (m, n) => {
   if (m === 1 || n === 1) {
     return {
-      value: new Array(n).fill(Rnl.zero),
-      unit: allZeros,
+      value: new Array(Math.max(m, n)).fill(Rnl.zero),
+      unit: { expos: allZeros },
       dtype: dt.RATIONAL + (m === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR)
     }
   } else {

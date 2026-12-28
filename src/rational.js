@@ -227,14 +227,15 @@ const hypot = (a, b) => {
   return Rnl.multiply(maximum, sqrt(Rnl.increment(Rnl.multiply(r, r))))
 }
 
-const mod = (a, b) => {
-  const quotient = divide(normalize(a), normalize(b))
-  return [intAbs(quotient[0] % quotient[1]), iOne]
+const rem = (a, b) => {
+  // Put both numbers over a common denominator and take the remainder of the numerators.
+  // The result has the sign of a.
+  return normalize([(a[0] * b[1]) % (b[0] * a[1]), a[1] * b[1]])
 }
 
-const rem = (a, b) => {
-  const quotient = divide(normalize(a), normalize(b))
-  return [quotient[0] % quotient[1], iOne]
+const mod = (a, b) => {
+  const remainder = rem(a, b)
+  return [intAbs(remainder[0]), remainder[1]]
 }
 
 const areEqual = (a, b) => {

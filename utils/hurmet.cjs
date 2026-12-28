@@ -657,14 +657,15 @@ const hypot = (a, b) => {
   return Rnl.multiply(maximum, sqrt$1(Rnl.increment(Rnl.multiply(r, r))))
 };
 
-const mod = (a, b) => {
-  const quotient = divide$1(normalize$1(a), normalize$1(b));
-  return [intAbs$1(quotient[0] % quotient[1]), iOne]
+const rem = (a, b) => {
+  // Put both numbers over a common denominator and take the remainder of the numerators.
+  // The result has the sign of a.
+  return normalize$1([(a[0] * b[1]) % (b[0] * a[1]), a[1] * b[1]])
 };
 
-const rem = (a, b) => {
-  const quotient = divide$1(normalize$1(a), normalize$1(b));
-  return [quotient[0] % quotient[1], iOne]
+const mod = (a, b) => {
+  const remainder = rem(a, b);
+  return [intAbs$1(remainder[0]), remainder[1]]
 };
 
 const areEqual = (a, b) => {
@@ -3082,30 +3083,14 @@ const operandFromTokenStack = (tokenStack, numRows, numCols) => {
 
   } else if (numRows === 1 || numCols === 1) {
     const numArgs = Math.max(numRows, numCols);
-    let array;
-    let dtype = tokenStack[tokenStack.length - 1].dtype;
-    if (numRows === 1 && (dtype & dt.COLUMNVECTOR)) {
-      // Matrix composed of column vectors appended side by side
-      dtype = dtype - dt.COLUMNVECTOR + dt.MATRIX;
-      array = new Array(tokenStack[0].value.length);
-      for (let i = 0; i < tokenStack[0].value.length; i++) {
-        array[i] = [];
-        for (let j = 0; j < numArgs; j++) {
-          const token = tokenStack[j].value[i];
-          if (token.unit && token.unit.isConverted) { return errorOprnd("UNIT_IN_MAT") }
-          array[i][j] = token;
-        }
-      }
-      for (let i = 0; i < numArgs; i++) { tokenStack.pop(); }
-    } else  {
-      // Vector
-      array = new Array(numArgs);
-      dtype += numRows === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR;
-      for (let j = numArgs - 1; j >= 0; j--) {
-        const token = tokenStack.pop();
-        if (token.unit && token.unit.isConverted) { return errorOprnd("UNIT_IN_MAT") }
-        array[j] = token.value;
-      }
+    // Vector
+    const array = new Array(numArgs);
+    const dtype = tokenStack[tokenStack.length - 1].dtype +
+      (numRows === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR);
+    for (let j = numArgs - 1; j >= 0; j--) {
+      const token = tokenStack.pop();
+      if (token.unit && token.unit.isConverted) { return errorOprnd("UNIT_IN_MAT") }
+      array[j] = token.value;
     }
     Object.freeze((array));
     return Object.freeze({
@@ -3140,8 +3125,8 @@ const operandFromTokenStack = (tokenStack, numRows, numCols) => {
 const ones = (m, n) => {
   if (m === 1 || n === 1) {
     return {
-      value: new Array(n).fill(Rnl.one),
-      unit: allZeros,
+      value: new Array(Math.max(m, n)).fill(Rnl.one),
+      unit: { expos: allZeros },
       dtype: dt.RATIONAL + (m === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR)
     }
   } else {
@@ -3161,8 +3146,8 @@ const ones = (m, n) => {
 const zeros = (m, n) => {
   if (m === 1 || n === 1) {
     return {
-      value: new Array(n).fill(Rnl.zero),
-      unit: allZeros,
+      value: new Array(Math.max(m, n)).fill(Rnl.zero),
+      unit: { expos: allZeros },
       dtype: dt.RATIONAL + (m === 1 ? dt.ROWVECTOR : dt.COLUMNVECTOR)
     }
   } else {
@@ -11918,6 +11903,15 @@ const functionExpos = (functionName, args) => {
       return functionName === "atan2" ? allZeros : x
     }
 
+    case "ones":
+    case "zeros":
+    case "mod":
+    case "rem":
+      // Functions with two unit-less arguments.
+      return args.every(arg => unitsAreCompatible(arg.unit.expos, allZeros))
+        ? allZeros
+        : errorOprnd("UNIT_IN", functionName)
+
     case "real":
     case "imag":
     case "angle":
@@ -16664,6 +16658,17 @@ const shapeOf = oprnd => {
     : "other"
 };
 
+const containsZero = oprnd => {
+  // Is a numeric operand, or any element of it, equal to zero? Such a divisor would make
+  // mod(), rem(), and modulo throw an exception.
+  const isZero = e => Rnl.isRational(e) && Rnl.isZero(e);
+  return isVector(oprnd)
+    ? oprnd.value.some(isZero)
+    : isMatrix(oprnd)
+    ? oprnd.value.some(row => row.some(isZero))
+    : isZero(oprnd.value)
+};
+
 const binaryShapesOf = (o1, o2) => {
   let shape1 = shapeOf(o1);
   let shape2 = shapeOf(o2);
@@ -16817,8 +16822,10 @@ const concatenate = (o1, o2, tkn, vars, formats, unitAware) => {
       return errorOprnd("BAD_CONCAT")
     }
     if (unitAware) {
-      if (!unitsAreCompatible(o1.unit.expos, o2.unit.expos)) {
-        return errorOprnd("UNIT_ADD")
+      // Text has a null unit.
+      const exposOf = oprnd => oprnd.unit && oprnd.unit.expos ? oprnd.unit.expos : allZeros;
+      if (!unitsAreCompatible(exposOf(o1), exposOf(o2))) {
+        return errorOprnd("UNIT_APEND")
       }
     }
     o3.value = Operators.binary[shape1][shape2][opName](o1.value, o2.value);
@@ -16831,6 +16838,17 @@ const concatenate = (o1, o2, tkn, vars, formats, unitAware) => {
     o3.unit = o1.unit;
   }
   return Object.freeze(o3)
+};
+
+const concatenateAll = (args, tkn, vars, formats, unitAware) => {
+  // Concatenate any number of operands, folding from the left:
+  // hcat(a, b, c) = hcat(hcat(a, b), c)
+  let result = args[0];
+  for (let j = 1; j < args.length; j++) {
+    result = concatenate(result, args[j], tkn, vars, formats, unitAware);
+    if (result.dtype === dt.ERROR) { return result }
+  }
+  return result
 };
 
 const evalRpn = (rpn, vars, formats, unitAware, lib) => {
@@ -17221,6 +17239,7 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           if (!(o1.dtype & dt.RATIONAL) || !(o2.dtype & dt.RATIONAL)) {
             return errorOprnd("NAN_OP")
           }
+          if (containsZero(o2)) { return errorOprnd("DIV") }
           const [shape1, shape2] = binaryShapesOf(o1, o2);
           const result = Object.create(null);
           result.unit = allZeros;
@@ -17253,17 +17272,12 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
 
         case "hcat":
         case "vcat": {
-          // Concatenate any number of arguments, folding from the left:
-          // hcat(a, b, c) = hcat(hcat(a, b), c)
           const numArgs = Number(tokens[i + 1]);
           i += 1;
           if (numArgs === 0) { return errorOprnd("BAD_CONCAT") }
           const args = stack.splice(stack.length - numArgs, numArgs);
-          let result = args[0];
-          for (let j = 1; j < numArgs; j++) {
-            result = concatenate(result, args[j], tkn, vars, formats, unitAware);
-            if (result.dtype === dt.ERROR) { return result }
-          }
+          const result = concatenateAll(args, tkn, vars, formats, unitAware);
+          if (result.dtype === dt.ERROR) { return result }
           stack.push(result);
           break
         }
@@ -17558,6 +17572,14 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
             // Input was [start:step:end]
             if (unitAware) { return errorOprnd("UNIT_IN_EL") }
             result = Matrix.operandFromRange(stack.pop().value);
+          } else if (numRows === 1 && numCols > 1 &&
+              stack.slice(-numCols).some(el => el.dtype & dt.COLUMNVECTOR)) {
+            // Column vectors, side by side, as in (𝐚, 𝐛). Same as hcat(𝐚, 𝐛).
+            const args = stack.splice(-numCols);
+            if (!args.every(el => el.dtype & dt.COLUMNVECTOR)) {
+              return errorOprnd("BAD_CONCAT")
+            }
+            result = concatenateAll(args, "hcat", vars, formats, unitAware);
           } else {
             result = Matrix.operandFromTokenStack(stack, numRows, numCols);
           }
@@ -17704,8 +17726,11 @@ const evalRpn = (rpn, vars, formats, unitAware, lib) => {
           const output = Object.create(null);
           const unit = Object.create(null);
           unit.expos = unitAware ? Functions.functionExpos(tkn, args) : allZeros;
-          if (unit.dtype && unit.dtype === dt.ERROR) { return unit }
+          if (unit.expos.dtype === dt.ERROR) { return unit.expos }
           output.unit = Object.freeze(unit);
+          if ((tkn === "mod" || tkn === "rem") && containsZero(args[1])) {
+            return errorOprnd("DIV")
+          }
 
           const [value, dtype] = multivarFunction("binary", tkn, args);
           if (dtype === dt.ERROR) { return value }

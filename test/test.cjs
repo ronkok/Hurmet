@@ -505,6 +505,15 @@ hurmet.calculate(`LW = labeledMatrix([1, 2, 3], ["x", "y", "z"], "r") = !`, vars
 hurmet.calculate(`LX = labeledMatrix((1, 2; 3, 4), ["X", "c"], ["X", "r"], "c") = !`, vars)
 hurmet.calculate(`MS = (1, 2, 3, 4; 5, 6, 7, 8; 9, 10, 11, 12) = !`, vars)
 hurmet.calculate(`VS = [1; 2; 3; 4; 5] = !`, vars)
+// Column vectors, to be appended side by side into a matrix.
+hurmet.calculate(`cvA = [1; 2] 'm'`, vars)
+hurmet.calculate(`cvB = [300; 400] 'cm'`, vars)
+hurmet.calculate(`cvF = [1; 2] 'kN'`, vars)
+hurmet.calculate(`cvP = [1; 2]`, vars)
+hurmet.calculate(`cvQ = [3; 4]`, vars)
+hurmet.calculate(`cvT = [5; 6; 7]`, vars)
+hurmet.calculate(`cvS = ["x"; "y"]`, vars)
+hurmet.calculate(`cvU = ["z"; "w"]`, vars)
 
   // Calculations.
   const calcTests = [
@@ -925,7 +934,48 @@ hurmet.calculate(`VS = [1; 2; 3; 4; 5] = !`, vars)
     [`b2 or false = @`, "¿b2 false or", "false"],
     [`3′ = @@ inch`, `®3/1 applyUnit ′`, "36 inch"],
     [`3″ = @@ inch`, `®3/1 applyUnit ″`, "3 inch"],
-    [`2 L_(1,2) = @@ m`, `®2/1 ¿L_(1,2) ⌧`, "7.3152 m"]
+    [`2 L_(1,2) = @@ m`, `®2/1 ¿L_(1,2) ⌧`, "7.3152 m"],
+    ["(cvP, cvQ) = @", "¿cvP ¿cvQ matrix 1 2", "(1, 3; 2, 4)"],
+    ["(cvA, cvB) = @@ m", "¿cvA ¿cvB matrix 1 2", "(1, 3; 2, 4) m"],
+    ["[cvA, cvB] = @@ cm", "¿cvA ¿cvB matrix 1 2", "(100, 300; 200, 400) cm"],
+    ["2 (cvA, cvB) = @@ m", "®2/1 ¿cvA ¿cvB matrix 1 2 ⌧", "(2, 6; 4, 8) m"],
+    ["(cvA, cvF) = @@ m", "¿cvA ¿cvF matrix 1 2", "Error. Appending incompatible units. m"],
+    ["(cvA, cvP) = @@ m", "¿cvA ¿cvP matrix 1 2", "Error. Appending incompatible units. m"],
+    ["(cvA, cvB) = @@", "¿cvA ¿cvB matrix 1 2", "Error. No units specified for the result."],
+    ["cvP & (cvP, cvQ) = @", "¿cvP ¿cvP ¿cvQ matrix 1 2 &", "(1, 1, 3; 2, 2, 4)"],
+    ["2 (cvP, cvQ) = @", "®2/1 ¿cvP ¿cvQ matrix 1 2 ⌧", "(2, 6; 4, 8)"],
+    ["(cvP, cvT) = @", "¿cvP ¿cvT matrix 1 2", "Error. Mis-matched number of elements"],
+    ["(cvT, cvP) = @", "¿cvT ¿cvP matrix 1 2", "Error. Mis-matched number of elements"],
+    ["(cvP, 3) = @", "¿cvP ®3/1 matrix 1 2", "Error. Unmatched dimensions."],
+    ["(cvA, cvB, cvA) = @@ m", "¿cvA ¿cvB ¿cvA matrix 1 3", "(1, 3, 1; 2, 4, 2) m"],
+    ["(cvS, cvU) = @@", "¿cvS ¿cvU matrix 1 2", "(x, z; y, w)"],
+    ["cvS & cvU = @@", "¿cvS ¿cvU &", "(x, z; y, w)"],
+    ["ones(2, 1) = @", "®2/1 ®1/1 ones", "[1; 1]"],
+    ["zeros(3, 1) = @", "®3/1 ®1/1 zeros", "[0; 0; 0]"],
+    ["ones(1, 3) = @", "®1/1 ®3/1 ones", "[1, 1, 1]"],
+    ["zeros(1, 2) = @", "®1/1 ®2/1 zeros", "[0, 0]"],
+    ["ones(2, 3) = @@", "®2/1 ®3/1 ones", "(1, 1, 1; 1, 1, 1)"],
+    ["ones(2 'm', 1) = @@", "®2/1 applyUnit m ®1/1 ones", "Error. Incorrect unit for input to function ones."],
+    ["(ones(2, 1), cvP) = @@", "®2/1 ®1/1 ones ¿cvP matrix 1 2", "(1, 1; 1, 2)"],
+    ["mod(5, 3) = @@", "®5/1 ®3/1 mod", "2"],
+    ["rem(-5, 3) = @@", "®-5/1 ®3/1 rem", "-2"],
+    ["mod(5 'm', 3) = @@", "®5/1 applyUnit m ®3/1 mod", "Error. Incorrect unit for input to function mod."],
+    ["rem(5, 3 'm') = @@", "®5/1 ®3/1 applyUnit m rem", "Error. Incorrect unit for input to function rem."],
+    ["mod(5.5, 3) = @", "®55/10 ®3/1 mod", "2.5"],
+    ["mod(-5.5, 3) = @", "®-55/10 ®3/1 mod", "2.5"],
+    ["rem(-5.5, 3) = @", "®-55/10 ®3/1 rem", "-2.5"],
+    ["rem(0.5, 3) = @", "®5/10 ®3/1 rem", "0.5"],
+    ["rem(5, -3) = @", "®5/1 ®-3/1 rem", "2"],
+    ["7 modulo 1.5 = @", "®7/1 ®15/10 modulo", "1"],
+    ["6 modulo 4 = @", "®6/1 ®4/1 modulo", "2"],
+    ["mod(5, 0) = @", "®5/1 ®0/1 mod", "Error. Divide by zero."],
+    ["rem(5, 0) = @@", "®5/1 ®0/1 rem", "Error. Divide by zero."],
+    ["5 modulo 0 = @", "®5/1 ®0/1 modulo", "Error. Divide by zero."],
+    ["mod(5, [2; 0]) = @", "®5/1 ®2/1 ®0/1 matrix 2 1 mod", "Error. Divide by zero."],
+    ["5 modulo (1, 2; 0, 4) = @", "®5/1 ®1/1 ®2/1 ®0/1 ®4/1 matrix 2 2 modulo", "Error. Divide by zero."],
+    ["mod(0, 5) = @", "®0/1 ®5/1 mod", "0"],
+    ["zeros(1, 2) & 0 = @", "®1/1 ®2/1 zeros ®0/1 &", "[0, 0, 0]"],
+    ["cvA & cvF = @@ m", "¿cvA ¿cvF &", "Error. Appending incompatible units. m"]
   ];
 
   const testRegEx = /^(@{1,2})test /

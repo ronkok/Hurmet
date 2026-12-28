@@ -127,6 +127,15 @@ const functionExpos = (functionName, args) => {
       return functionName === "atan2" ? allZeros : x
     }
 
+    case "ones":
+    case "zeros":
+    case "mod":
+    case "rem":
+      // Functions with two unit-less arguments.
+      return args.every(arg => unitsAreCompatible(arg.unit.expos, allZeros))
+        ? allZeros
+        : errorOprnd("UNIT_IN", functionName)
+
     case "real":
     case "imag":
     case "angle":
